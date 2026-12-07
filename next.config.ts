@@ -17,9 +17,9 @@ const isDesktopBuild = process.env.NEXT_PUBLIC_DESKTOP_BUILD === "1";
 
 /**
  * Hosting:
- *   - Render / Docker / your own server: `output: "standalone"` (started with `npm start`).
+ *   - Docker / your own server / any Node host: `output: "standalone"` (started with `npm start`).
  *   - Vercel: it builds and runs Next.js itself, so it needs no standalone output
- *     (`VERCEL=1` is set by Vercel during the build). See VERCEL_DEPLOYMENT.md.
+ *     (`VERCEL=1` is set by Vercel during the build). See the Docs chapter “Hosting, reminders & releases”.
  */
 const isVercel = process.env.VERCEL === "1";
 

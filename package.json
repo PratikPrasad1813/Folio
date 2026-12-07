@@ -1,6 +1,6 @@
 {
   "name": "nextjs-postgresql-template",
-  "version": "1.12.0",
+  "version": "2.0.0",
   "private": true,
   "license": "Apache-2.0",
   "scripts": {
@@ -16,6 +16,7 @@
     "db:migrate": "node scripts/migrate-search.mjs",
     "db:verify": "node scripts/verify-schema.mjs",
     "build:desktop": "node scripts/build-desktop.mjs",
+    "check:desktop": "node scripts/check-desktop-config.mjs",
     "test:auth": "node scripts/test-auth-local.mjs",
     "test:account-deletion": "node scripts/test-account-deletion.mjs",
     "test:email-flag": "node scripts/test-email-feature-flag.mjs",

@@ -8,7 +8,7 @@ export default async function Signup({ searchParams }: { searchParams: Promise<R
   const params = await searchParams; const next = safeDestination(params.next);
   const { user, dbError } = await currentUserSafe(); if (user) redirect(signedInDestination(user, next));
   // A misconfigured DATABASE_URL renders the sign-up screen with a fix-it
-  // notice instead of crashing the page (DATABASE_SETUP.md → Troubleshooting).
+  // notice instead of crashing the page (see the Docs chapter “Environment & database”).
   if (dbError) return <AuthScreen mode="signup" next={next} error={dbError.userMessage}/>;
   return <AuthScreen mode="signup" next={next}/>;
 }

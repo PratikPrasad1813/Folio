@@ -47,7 +47,7 @@ const softwareApplicationJsonLd = {
   name: "Folio",
   applicationCategory: "ProductivityApplication",
   operatingSystem: "Web",
-  url: "https://folio-management-studio.netlify.app",
+  url: "https://folio-management-studio.vercel.app",
   offers: {
     "@type": "Offer",
     price: "0",

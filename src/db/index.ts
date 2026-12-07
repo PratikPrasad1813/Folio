@@ -28,8 +28,8 @@ function requireDatabaseUrl(): string {
     throw new DatabaseUnavailableError(
       "DATABASE_URL is not set. Copy .env.example to .env.local in the project root and set DATABASE_URL " +
       "to your PostgreSQL connection string (Neon: Dashboard → Connect → copy the full string). " +
-      "Then restart the dev server. You can verify a connection string with `npm run db:check` — see DATABASE_SETUP.md.",
-      "Set DATABASE_URL in .env.local (Neon: Dashboard → Connect → copy the full string), restart the dev server, and verify it with `npm run db:check` — see DATABASE_SETUP.md → Troubleshooting.",
+      "Then restart the dev server. You can verify a connection string with `npm run db:check` — see the Folio docs at /docs/database.",
+      "Set DATABASE_URL in .env.local (Neon: Dashboard → Connect → copy the full string), restart the dev server, and verify it with `npm run db:check` — see the Folio docs at /docs/database.",
     );
   }
   return databaseUrl;
@@ -90,7 +90,7 @@ export function describeDatabaseError(error: unknown): DatabaseUnavailableError 
   if (code === "28P01" || /password authentication failed/i.test(detail)) {
     return new DatabaseUnavailableError(
       "The database rejected the sign-in: the password in DATABASE_URL is not valid for this PostgreSQL server.",
-      "Fix: copy a fresh connection string from your database provider (Neon: console.neon.tech → your project → Dashboard → Connect → copy the full string). URL-encode special characters in the password first (@ → %40, # → %23, % → %25, ? → %3F, / → %2F). Put it in .env.local as DATABASE_URL, restart the dev server, and verify with `npm run db:check`. See DATABASE_SETUP.md → Troubleshooting.",
+      "Fix: copy a fresh connection string from your database provider (Neon: console.neon.tech → your project → Dashboard → Connect → copy the full string). URL-encode special characters in the password first (@ → %40, # → %23, % → %25, ? → %3F, / → %2F). Put it in .env.local as DATABASE_URL, restart the dev server, and verify with `npm run db:check`. See the Folio docs at /docs/database.",
       error,
     );
   }

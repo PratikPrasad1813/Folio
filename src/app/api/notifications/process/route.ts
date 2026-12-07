@@ -77,7 +77,7 @@ export async function GET(request: Request) {
 
 /**
  * POST supports both:
- * 1) Protected external scheduled execution (Netlify Scheduled Functions, GitHub Actions, curl)
+ * 1) Protected external scheduled execution (the GitHub Actions workflow, Vercel Cron, any cron service, curl)
  *    with `Authorization: Bearer <FOLIO_CRON_SECRET>` or `x-folio-cron-secret`.
  * 2) Same-origin cookie or desktop Bearer manual reminder evaluation scoped strictly to the signed-in user.
  */

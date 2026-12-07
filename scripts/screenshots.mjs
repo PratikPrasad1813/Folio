@@ -40,6 +40,8 @@ const { seedWorkspace } = load(resolve("src/lib/seed.ts"));
 const { DEFAULT_PERSONAL } = load(resolve("src/lib/personalization.ts"));
 const { DEFAULT_NOTIFICATION_PREFERENCES } = load(resolve("src/lib/notifications.ts"));
 const { sealToken } = load(resolve("src/lib/crypto.ts"));
+const { saveAIKey } = load(resolve("src/lib/folio-ai/key-store.ts"));
+const { fakeKeys } = load(resolve("src/lib/test-support/fake-keys.ts"));
 const { users, sessions, projects, tasks, ideas, notifications, notificationPreferences, googleAccounts, googleCalendars, googleEvents, folioAiPreferences, folioAiConversations, folioAiMessages } = schema;
 const userId = randomUUID();
 const email = `screenshots+${userId}@example.invalid`;
@@ -75,8 +77,11 @@ try {
   console.log(`Verified dedicated local screenshot database: ${database}`);
   await applySchema(); // additive Folio schema only, in the explicitly isolated database
   const port = await freePort(); const base = `http://127.0.0.1:${port}`;
-  const childEnv = { ...process.env, NODE_ENV: "development", APP_URL: base, NEXT_PUBLIC_APP_URL: base, GOOGLE_CLIENT_ID: "screenshot-placeholder", GOOGLE_CLIENT_SECRET: "screenshot-placeholder", GITHUB_CLIENT_ID: "", GITHUB_CLIENT_SECRET: "", SMTP_URL: "", SMTP_FROM: "", PORT: String(port) };
-  server = spawn(process.execPath, ["node_modules/next/dist/bin/next", "dev", "--hostname", "127.0.0.1", "--port", String(port)], { env: childEnv, stdio: ["ignore", "pipe", "pipe"] });
+  // FOLIO_SCREENSHOT_SERVER=production captures from `next start` (run `npm run build` first). It avoids the
+  // development server's live-reload, which can reload the page again and again on some machines.
+  const productionServer = process.env.FOLIO_SCREENSHOT_SERVER === "production";
+  const childEnv = { ...process.env, NODE_ENV: productionServer ? "production" : "development", APP_URL: base, NEXT_PUBLIC_APP_URL: base, GOOGLE_CLIENT_ID: "screenshot-placeholder", GOOGLE_CLIENT_SECRET: "screenshot-placeholder", GITHUB_CLIENT_ID: "", GITHUB_CLIENT_SECRET: "", SMTP_URL: "", SMTP_FROM: "", PORT: String(port) };
+  server = spawn(process.execPath, ["node_modules/next/dist/bin/next", productionServer ? "start" : "dev", "--hostname", "127.0.0.1", "--port", String(port)], { env: childEnv, stdio: ["ignore", "pipe", "pipe"] });
   let serverLog = ""; for (const stream of [server.stdout, server.stderr]) stream.on("data", chunk => { serverLog = (serverLog + chunk.toString()).slice(-4000); });
   try { await waitForServer(base); } catch (error) { console.error(serverLog); throw error; }
   mayHaveUser = true; // Set before insertion to handle an uncertain database response.
@@ -99,8 +104,21 @@ try {
   const [account] = await db.insert(googleAccounts).values({ userId, googleUserId: `demo-${userId}`, email: "aarav@example.test", name: "Aarav Sharma", refreshTokenEnc: sealToken("fictional-noncredential"), scopes: ["https://www.googleapis.com/auth/calendar.readonly"], lastSyncAt: new Date(), lastSyncStatus: "success" }).returning();
   await db.insert(googleCalendars).values({ userId, accountId: account.id, calendarId: "fictional-primary", summary: "Bandra studio", primary: true, visible: true, selected: true, backgroundColor: "#ad98cf" });
   await db.insert(googleEvents).values([0, 1, 3, 6].map((day, index) => ({ userId, accountId: account.id, calendarId: "fictional-primary", googleEventId: `example-${index}`, title: ["Chai + roadmap sync", "Bandra store walkthrough", "Pongal shoot planning", "Mithai tasting with Mehra"][index], startDate: dateOffset(day), endDate: dateOffset(day), startAt: new Date(`${dateOffset(day)}T04:30:00Z`), endAt: new Date(`${dateOffset(day)}T05:30:00Z`), timezone: "Asia/Kolkata" })));
+  // Folio AI keeps keys on the server (V1.8+). Save a clearly fake key through the real vault so the screen
+  // shows its ready state. It is never sent anywhere: nothing in this script asks the provider for a reply.
+  await saveAIKey(userId, { provider: "anthropic", apiKey: fakeKeys.anthropic(randomBytes(12).toString("hex")), model: "claude-sonnet-5-5", makeActive: true });
   const [conversation] = await db.insert(folioAiConversations).values({ userId, title: "Plan a calmer week", messageCount: 2 }).returning();
-  await db.insert(folioAiMessages).values([{ userId, conversationId: conversation.id, role: "user", content: "Help me make a thoughtful plan for this week." }, { userId, conversationId: conversation.id, role: "assistant", content: "Absolutely. Let’s start with your most important priorities, make room for focused work, and leave Friday evening free for the studio’s Diwali-decor takedown.", generationStatus: "complete", createdAt: new Date(Date.now() + 1000) }]);
+  const demoReply = [
+    "Here is a calmer shape for your week:",
+    "",
+    "- **Monday and Tuesday:** finish the mithai-box packaging proofs while your head is clear.",
+    "- **Wednesday:** keep the afternoon free for the Pongal shoot planning session.",
+    "- **Thursday:** a light day for small tasks and the Bandra store walkthrough notes.",
+    "- **Friday:** leave the evening open for the studio’s Diwali-decor takedown.",
+    "",
+    "Want me to turn this into tasks? I will show you the plan first, and nothing changes until you approve it.",
+  ].join("\n");
+  await db.insert(folioAiMessages).values([{ userId, conversationId: conversation.id, role: "user", content: "Help me make a thoughtful plan for this week." }, { userId, conversationId: conversation.id, role: "assistant", content: demoReply, generationStatus: "complete", createdAt: new Date(Date.now() + 1000) }]);
   if (process.env.FOLIO_SCREENSHOT_FAIL_AFTER_SEED === "1") throw new Error("Intentional failure after seed, for cleanup verification.");
   staging = await mkdtemp(join(tmpdir(), "folio-capture-"));
   browser = await chromium.launch({ headless: true });
@@ -110,9 +128,6 @@ try {
     localStorage.setItem("folio-theme", theme);
     localStorage.setItem("folio.tasks.view", "board");
     localStorage.setItem("folio.tasks.insights", "open");
-    // BYOK demo settings so the AI screen renders its ready state instead of a key prompt.
-    localStorage.setItem("folio_ai_provider", "anthropic");
-    localStorage.setItem("folio_ai_key_anthropic", "sk-ant-demo-capture-key");
   }, THEME);
   const page = await context.newPage();
   const project = demoProjects.find(p => p.name === "Folio Design System");
@@ -130,9 +145,12 @@ try {
     // The AI panel follows the capture theme: light pass → folio-ai-light, dark pass → folio-ai-dark.
     { name: "folio-ai", path: "/ai", ready: ".fa-message", ai: true, aiTheme: THEME, file: THEME === "dark" ? "folio-ai-dark" : "folio-ai-light" },
   ];
-  for (const screen of screens) {
+  // FOLIO_SCREENSHOT_ONLY="folio-ai,dashboard" captures just those screens (names as listed above).
+  const only = new Set((process.env.FOLIO_SCREENSHOT_ONLY ?? "").split(",").map(name => name.trim()).filter(Boolean));
+  const unknown = [...only].filter(name => !screens.some(screen => screen.name === name));
+  if (unknown.length) throw new Error(`FOLIO_SCREENSHOT_ONLY names an unknown screen: ${unknown.join(", ")}`);
+  for (const screen of only.size ? screens.filter(screen => only.has(screen.name)) : screens) {
     if (interrupted) throw new Error("Capture interrupted.");
-    if (screen.aiTheme) await page.evaluate(theme => localStorage.setItem("folio_ai_theme", theme), screen.aiTheme);
     await page.goto(`${base}${screen.path}`, { waitUntil: "domcontentloaded", timeout: 90_000 });
     if (screen.view) { await page.locator(".tk-views").waitFor({ timeout: 60_000 }); await page.locator(".tk-views").getByRole("button", { name: screen.view, exact: true }).click(); }
     if (screen.board) { await page.locator(".idea-card").first().waitFor({ timeout: 60_000 }); await page.getByRole("button", { name: "Idea board view" }).click(); }

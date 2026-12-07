@@ -77,7 +77,7 @@ export const currentUser = cache(async (): Promise<FolioUser | null> => {
 /**
  * Like `currentUser`, but reports an unreachable or misconfigured database
  * instead of throwing, so auth pages can render a fix-it notice rather than a
- * hard 500 (see DATABASE_SETUP.md → Troubleshooting).
+ * hard 500 (see the Docs chapter “Environment & database”).
  *
  * The dynamic-API reads happen BEFORE the try block: only database failures
  * are classified here, so the Next.js dynamic bail-out always propagates.

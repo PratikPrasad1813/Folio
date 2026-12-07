@@ -1,0 +1,153 @@
+/* Folio Desktop sign-in handoff page. Same look as the desktop app's own sign-in screen:
+   a deep plum canvas, stacked paper sheets, an italic serif headline and the Folio icon. */
+.dh-page {
+  --dh-ink: #15101b;
+  --dh-ink-2: #231a2d;
+  --dh-on-ink: #f6f1fc;
+  --dh-on-ink-muted: #b9aecb;
+  --dh-paper: #fbf9fe;
+  --dh-sheet-mid: #e8e0f5;
+  --dh-sheet-back: #d3c7ea;
+  --dh-text: #2a2332;
+  --dh-muted: #685f74;
+  --dh-line: #ddd5ea;
+  --dh-mauve: #a994c6;
+  --dh-accent: #6f50c4;
+  --dh-ok: #1f7a4d;
+  --dh-ok-soft: #dff3e8;
+  --dh-alert: #a63d3d;
+  --dh-alert-soft: #fbe6e6;
+  --dh-focus: #7456d0;
+  position: relative;
+  min-height: 100vh;
+  min-height: 100dvh;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  padding: 28px 24px 22px;
+  background: radial-gradient(120% 90% at 0% 0%, var(--dh-ink-2) 0%, var(--dh-ink) 62%);
+  color: var(--dh-on-ink);
+  font-family: "DM Sans", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  box-sizing: border-box;
+}
+.dh-page *, .dh-page *::before, .dh-page *::after { box-sizing: border-box; }
+
+.dh-watermark {
+  position: absolute;
+  width: min(80vw, 680px);
+  right: -10%;
+  bottom: -18%;
+  pointer-events: none;
+}
+.dh-wm-ink { fill: rgba(246, 241, 252, 0.045); }
+.dh-wm-leaf { fill: rgba(169, 148, 198, 0.1); }
+
+.dh-top, .dh-stage, .dh-foot { position: relative; }
+.dh-top { display: flex; align-items: center; gap: 11px; }
+.dh-icon { width: 40px; height: 40px; border-radius: 10px; display: block; }
+.dh-wordmark { font-size: 19px; font-weight: 650; letter-spacing: -0.02em; }
+.dh-pill {
+  padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 650; letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--dh-on-ink-muted); border: 1px solid rgba(246, 241, 252, 0.18);
+}
+
+.dh-stage { flex: 1; display: grid; place-items: center; padding: 8px 0 12px; }
+.dh-sheets { position: relative; width: 100%; max-width: 460px; }
+.dh-sheet { position: absolute; inset: 0; border-radius: 22px; }
+.dh-sheet-mid { background: var(--dh-sheet-mid); transform: translate(11px, 10px) rotate(1.7deg); animation: dh-fan-mid 0.8s cubic-bezier(0.2, 0.8, 0.2, 1) 0.1s both; }
+.dh-sheet-back { background: var(--dh-sheet-back); transform: translate(-9px, 7px) rotate(-2.5deg); animation: dh-fan-back 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) 0.1s both; }
+@keyframes dh-fan-mid { from { transform: none; } to { transform: translate(11px, 10px) rotate(1.7deg); } }
+@keyframes dh-fan-back { from { transform: none; } to { transform: translate(-9px, 7px) rotate(-2.5deg); } }
+
+.dh-card {
+  position: relative;
+  padding: 34px 34px 30px;
+  border-radius: 22px;
+  background: var(--dh-paper);
+  color: var(--dh-text);
+  text-align: center;
+  box-shadow: 0 30px 70px -28px rgba(0, 0, 0, 0.75);
+}
+
+/* browser -> app connection */
+.dh-link { display: flex; align-items: center; justify-content: center; gap: 14px; margin: 0 auto 22px; }
+.dh-tile {
+  position: relative; display: grid; place-items: center; width: 58px; height: 58px; border-radius: 16px;
+  background: #f1ecf9; color: var(--dh-accent); border: 1px solid var(--dh-line);
+}
+.dh-tile-app { background: #fff; }
+.dh-tile-app img { display: block; width: 34px; height: 34px; border-radius: 9px; }
+.dh-track { display: flex; align-items: center; gap: 7px; }
+.dh-track i { width: 6px; height: 6px; border-radius: 50%; background: var(--dh-mauve); opacity: 0.35; }
+.dh-link.is-ready .dh-track i { background: var(--dh-ok); animation: dh-travel 1.4s ease-in-out infinite; }
+.dh-link.is-ready .dh-track i:nth-child(2) { animation-delay: 0.18s; }
+.dh-link.is-ready .dh-track i:nth-child(3) { animation-delay: 0.36s; }
+.dh-link:not(.is-ready):not(.is-failed) .dh-track i { animation: dh-travel 1.4s ease-in-out infinite; }
+.dh-link:not(.is-ready):not(.is-failed) .dh-track i:nth-child(2) { animation-delay: 0.18s; }
+.dh-link:not(.is-ready):not(.is-failed) .dh-track i:nth-child(3) { animation-delay: 0.36s; }
+.dh-link.is-failed .dh-track i { background: var(--dh-alert); opacity: 0.4; animation: none; }
+@keyframes dh-travel { 0%, 100% { opacity: 0.25; transform: scale(0.85); } 45% { opacity: 1; transform: scale(1.15); } }
+
+.dh-badge {
+  position: absolute; right: -7px; bottom: -7px; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%;
+  background: var(--dh-ok); color: #fff; border: 2px solid var(--dh-paper);
+}
+.dh-badge.is-alert { background: var(--dh-alert); }
+.dh-badge.is-busy { background: var(--dh-accent); }
+.dh-spin { animation: dh-spin 1s linear infinite; }
+@keyframes dh-spin { to { transform: rotate(360deg); } }
+
+.dh-eyebrow { margin: 0; font-size: 12px; font-weight: 650; letter-spacing: 0.1em; text-transform: uppercase; color: var(--dh-muted); overflow-wrap: anywhere; }
+.dh-title {
+  margin: 8px 0 0;
+  font-family: "Folio Editorial", "Instrument Serif", Georgia, "Times New Roman", serif;
+  font-weight: 400;
+  font-size: 38px;
+  line-height: 1.08;
+  letter-spacing: -0.015em;
+  color: var(--dh-text);
+}
+.dh-title em { font-style: italic; color: var(--dh-accent); }
+.dh-lead { margin: 12px auto 0; max-width: 360px; font-size: 15px; line-height: 1.55; color: var(--dh-muted); }
+
+.dh-primary, .dh-secondary {
+  display: inline-flex; align-items: center; justify-content: center; gap: 9px; min-height: 48px; padding: 0 22px;
+  border-radius: 12px; font: inherit; font-size: 15px; font-weight: 600; text-decoration: none; cursor: pointer;
+  transition: background 0.15s ease, transform 0.1s ease, border-color 0.15s ease;
+}
+.dh-primary { width: 100%; margin-top: 22px; border: 0; background: #2a2332; color: #fff; }
+.dh-primary:hover { background: #3b3146; }
+.dh-primary:active { transform: translateY(1px); }
+.dh-secondary { border: 1px solid #c9bfdb; background: #fff; color: var(--dh-text); }
+.dh-secondary:hover { border-color: var(--dh-accent); }
+.dh-actions { display: flex; flex-direction: column; gap: 10px; }
+.dh-actions .dh-secondary { width: 100%; }
+.dh-primary:focus-visible, .dh-secondary:focus-visible, .dh-help a:focus-visible { outline: 2px solid var(--dh-focus); outline-offset: 2px; }
+
+.dh-help { margin-top: 22px; padding: 16px 18px; border-radius: 14px; background: #f3eefa; border: 1px solid var(--dh-line); text-align: left; }
+.dh-help h2 { margin: 0 0 8px; font-size: 13px; font-weight: 650; color: var(--dh-text); }
+.dh-help ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 9px; font-size: 13.5px; line-height: 1.5; color: var(--dh-muted); }
+.dh-help li { position: relative; padding-left: 18px; }
+.dh-help li::before { content: ""; position: absolute; left: 3px; top: 0.6em; width: 6px; height: 6px; border-radius: 50%; background: var(--dh-mauve); }
+.dh-help strong { color: var(--dh-text); font-weight: 650; }
+.dh-help a { display: inline-flex; align-items: center; gap: 4px; color: var(--dh-accent); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+
+.dh-foot { max-width: 520px; margin: 0 auto; text-align: center; font-size: 13px; line-height: 1.55; color: var(--dh-on-ink-muted); }
+
+@media (max-width: 520px) {
+  .dh-page { padding: 22px 16px 18px; }
+  .dh-card { padding: 28px 22px 24px; }
+  .dh-title { font-size: 32px; }
+}
+@media (max-height: 700px) {
+  .dh-link { margin-bottom: 14px; }
+  .dh-title { font-size: 32px; }
+  .dh-help { margin-top: 16px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dh-sheet-mid, .dh-sheet-back, .dh-track i, .dh-spin { animation: none; }
+  .dh-link.is-ready .dh-track i { opacity: 1; }
+  .dh-primary { transition: none; }
+}

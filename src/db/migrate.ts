@@ -134,7 +134,7 @@ export function ensureSchema() {
       // dropped connection heals itself instead of poisoning the whole process.
       migration = null;
       // Connection and credential problems arrive as a classified, actionable
-      // error instead of a raw driver message (see DATABASE_SETUP.md).
+      // error instead of a raw driver message (see the Docs chapter “Environment & database”).
       throw error instanceof DatabaseUnavailableError ? error : describeDatabaseError(error);
     });
   }

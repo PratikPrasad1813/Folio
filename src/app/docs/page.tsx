@@ -7,7 +7,7 @@ import { chapters } from "./docs-content";
 export const metadata: Metadata = {
   title: "Folio Docs · A guide to the workspace",
   description:
-    "Explore Folio documentation for everyday users and developers: architecture, setup, projects, tasks, security, integrations, AI, and desktop.",
+    "Explore Folio documentation for everyday users and developers: architecture, setup, projects, tasks, security, integrations, AI, the desktop app, hosting and releases.",
 };
 
 const chapterDetails = [
@@ -18,17 +18,17 @@ const chapterDetails = [
   },
   {
     kicker: "BUILD & RUN",
-    description: "Configure the environment, understand the PostgreSQL data model, and apply schema changes safely.",
+    description: "Configure the environment, understand the PostgreSQL data model, apply schema changes safely, and fix connection errors.",
     audience: "Developers",
   },
   {
     kicker: "TRUST & IDENTITY",
-    description: "Follow session handling, provider sign-in, and secure browser-to-desktop authentication.",
+    description: "Follow session handling, provider sign-in, secure browser-to-desktop authentication, account deletion and email features.",
     audience: "Developers",
   },
   {
     kicker: "GET WORK DONE",
-    description: "Learn how projects, milestones, tasks, lists, and captured ideas fit into a practical workflow.",
+    description: "Learn how projects, milestones, tasks, ideas, search, filters and reminders fit into a practical workflow.",
     audience: "Everyone",
   },
   {
@@ -38,12 +38,17 @@ const chapterDetails = [
   },
   {
     kicker: "BRING YOUR OWN KEY AI",
-    description: "Configure your own AI key, understand Folio's token allowance and data flow, and review AI action proposals.",
+    description: "Add your own AI key, see how it is protected, how Folio AI plans your work, and approve every plan before anything changes.",
     audience: "Everyone",
   },
   {
     kicker: "DESKTOP APP",
-    description: "Explore the native shell, deep links, platform packaging, release checks, and code signing.",
+    description: "See how the app works offline from a local database, signs in through your browser, syncs, and is packaged for each platform.",
+    audience: "Developers",
+  },
+  {
+    kicker: "RUN & SHIP",
+    description: "Deploy on Vercel or your own server, schedule reminders, publish releases, and fix the most common problems in plain English.",
     audience: "Developers",
   },
 ] as const;
@@ -71,7 +76,7 @@ export default function DocsHomePage() {
             </Link>
           </div>
           <div className="docs-home-meta">
-            <span><BookOpen size={13} /> 7 chapters</span>
+            <span><BookOpen size={13} /> {chapters.length} chapters</span>
             <i />
             <span><Braces size={13} /> For people &amp; builders</span>
             <i />
@@ -94,7 +99,7 @@ export default function DocsHomePage() {
             <span className="docs-audience-copy">
               <small>BUILDING FOLIO</small>
               <strong>Understand the system</strong>
-              <span>Architecture, database design, APIs, security, and desktop release engineering.</span>
+              <span>Architecture, database design, APIs, security, the desktop app, hosting and releases.</span>
             </span>
             <ArrowRight size={15} />
           </Link>

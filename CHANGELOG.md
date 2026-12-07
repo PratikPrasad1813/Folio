@@ -3,6 +3,34 @@
 Folio versions follow `V<major>.<minor>`: every release bumps the minor number (V1.1 → V1.2 → V1.3 …) and a major release moves to the next whole number (V2).
 The version lives in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, `package.json` and `src/lib/desktop-downloads.ts` (installer file names).
 
+## V2.0 — 2026-12-07
+
+The first major release. Folio now has a complete set of in-app docs, a cleaner repository, a redesigned page for signing in to the desktop app, fixes across the public pages, and a fix for the Kanban board in the desktop app. Installers and the website are version `2.0.0`.
+
+### Fixed
+- **The Kanban board could not be dragged in the desktop app.** Tauri's own file-drop handler was switched on for the window, and on Windows it swallows the browser's drag-and-drop events, so cards never moved. The window now sets `dragDropEnabled` to `false`. This also fixes dragging on the Ideas board and in the task calendar. The "Move to" menu and the Shift + arrow keys always worked. A new release check (`npm run check:desktop`) fails if the setting is ever removed.
+- **The Folio AI tab on the landing page looked blank.** It showed an old, nearly empty picture that loaded late. The screenshots were recaptured with the real screenshot pipeline (a saved demo key and a full demo conversation), and the picture now loads straight away.
+- **The dark banner near the bottom of the landing page was hard to read.** Its headline, text and buttons now keep their own high-contrast colours in both themes.
+- **The hero picture was cut off,** the **Workflows grid left a gap** in the 2 x 2 layout, and the **calendar date badge (for example "DIWALI") overflowed its box.** All three are fixed.
+- **Dark mode was forgotten between the home page and the sign-in page.** The landing page used its own theme setting. It now shares the app's one setting, so the theme you picked stays when you go to `/login`.
+- **Opening the sign-in or sign-up page from the home page felt slow.** A loading screen in Folio's style now appears at once while the page prepares.
+- **The page after desktop sign-in could spin forever** when you pressed "Try again". It now asks again properly and explains every failure in plain English.
+- **The FAQ promised a JSON export of your workspace, which does not exist.** The answer now says so honestly and explains how your data stays yours.
+- **Wrong addresses and a wrong file name.** The page metadata pointed at an old Netlify address, `llms.txt` was saved as `llms.txt.txt`, and a few messages (the reminder settings and database errors) told people to read markdown files or use Netlify. They now point to the in-app docs.
+
+### Changed
+- **A new page for signing in to the desktop app.** After Google or GitHub sign-in, the browser shows a page in the same look as the Folio Desktop sign-in screen: a deep plum canvas, stacked pages, an italic headline and the Folio icon. It shows what is happening (getting ready, signed in, or something went wrong), has an "Open Folio Desktop" button and a short "Not opening?" help list, and works on a phone-sized window. The page is kept out of search results and sends no referrer, because its address can hold a one-time code. The old "copy code" box is gone: the app never had a place to paste it, and it signs in on its own.
+- **The in-app docs are complete for V2.** There are now eight chapters. The new chapter 8, "Hosting, reminders & releases", covers Vercel, running Folio on your own server, background reminders, versions and releases, local checks, screenshots, contributing and plain-English fixes. The Desktop chapter is rewritten for the local-first app (bundled interface, local SQLite, sign-in handoff, sync, packaging, uninstalling). Search and filters, reminders, account deletion, email features and database connection errors have their own sections, and the HTTP reference lists the sync, desktop sign-in, search, reminder, account and health routes.
+- **The README is now a short landing page** that points to the docs. All other markdown guides were folded into the docs and removed.
+- **Footer documentation links** on the public pages now go to the real docs chapters and the changelog.
+
+### Added
+- `scripts/check-desktop-config.mjs` (`npm run check:desktop`), run by the release check. It fails with a plain message if `dragDropEnabled` is missing or the version differs between `package.json`, `tauri.conf.json`, `Cargo.toml` and `desktop-downloads.ts`.
+- Loading screens for `/login` and `/signup`.
+
+### Removed
+- Thirteen markdown guides (authentication, database setup, Google Calendar, reminders, screenshots, search and filters, Vercel deployment and the older phase and audit notes), the generated `AGENTS.md`, and an unused `drizzle.config.json` that held a made-up database address. `tsconfig.tsbuildinfo` is no longer tracked.
+
 ## V1.12 — 2026-12-05
 
 ### Fixed

@@ -538,8 +538,8 @@ export function NotificationSettingsSection({
                 {scheduler?.cronConfigured
                   ? scheduler.lastCronRunAt
                     ? `External cron last ran ${timeAgo(scheduler.lastCronRunAt)}. Due reminders process automatically even while Folio is closed.`
-                    : "FOLIO_CRON_SECRET is configured. Point Netlify Scheduled Functions or your cron runner to POST /api/notifications/process to run while Folio is closed."
-                  : "External background cron isn’t configured yet (set FOLIO_CRON_SECRET and schedule POST /api/notifications/process — see REMINDERS_SCHEDULING.md). Due and missed reminders are evaluated server-side whenever Folio connects."}
+                    : "The reminder secret is set, but the scheduler has not called Folio yet. Check that the Folio reminders workflow on GitHub (or your own cron job) is running; see the Docs, chapter “Hosting, reminders & releases”."
+                  : "Background reminders aren’t set up yet, so due reminders are only worked out while Folio is open. The site owner can turn them on with a reminder secret and a scheduled call; see the Docs, chapter “Hosting, reminders & releases”. Due and missed reminders are always caught up when Folio connects."}
               </p>
               {scheduler?.lastRunAt && (
                 <small className="nf-sched-meta">

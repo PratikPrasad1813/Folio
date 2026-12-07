@@ -19,6 +19,7 @@ export const chapters = [
       ["environment", "Environment variables"],
       ["schema", "Core Drizzle schema"],
       ["migrations", "Migration lifecycle"],
+      ["db-troubleshooting", "Fixing connection errors"],
     ],
   },
   {
@@ -28,6 +29,8 @@ export const chapters = [
       ["sessions", "Sessions and credentials"],
       ["web-oauth", "Google and GitHub OAuth"],
       ["desktop-auth", "Desktop protocol handoff"],
+      ["account-deletion", "Deleting your account"],
+      ["email-features", "Email features"],
     ],
   },
   {
@@ -37,6 +40,8 @@ export const chapters = [
       ["projects-milestones", "Projects and milestones"],
       ["task-management", "Kanban and dense task lists"],
       ["ideas", "Idea incubation"],
+      ["search-filters", "Search, filters & saved views"],
+      ["reminders", "Reminders & notifications"],
     ],
   },
   {
@@ -66,9 +71,26 @@ export const chapters = [
     id: "desktop",
     title: "7. Tauri desktop client",
     sections: [
-      ["tauri-architecture", "Native shell architecture"],
+      ["tauri-architecture", "Local-first architecture"],
+      ["desktop-signin", "Signing in from the app"],
+      ["desktop-sync", "Offline use and sync"],
       ["tauri-config", "Configuration reference"],
       ["desktop-packaging", "Build, signing, release"],
+      ["desktop-uninstall", "Installing & uninstalling"],
+    ],
+  },
+  {
+    id: "operations",
+    title: "8. Hosting, reminders & releases",
+    sections: [
+      ["vercel-deploy", "Deploy on Vercel"],
+      ["reminders-cron", "Reminders in the background"],
+      ["self-hosting", "Run it on your own server"],
+      ["releases", "Versions & releases"],
+      ["dev-checks", "Local development & checks"],
+      ["screenshots", "Product screenshots"],
+      ["contributing", "Contributing & licence"],
+      ["troubleshooting", "Plain-English fixes"],
     ],
   },
 ] as const;
@@ -323,12 +345,49 @@ GET  /api/ai/usage
   Kept only for desktop apps older than V1.5. Always returns "nothing used";
   Folio AI has no usage limits and stores no usage.
 
+POST /api/auth/desktop/login | register          (desktop app, email and password)
+  Success: { user, token, expiresAt }; token is a 90-day Bearer sign-in.
+
+POST /api/auth/desktop/handoff                   (same-origin, signed-in browser)
+  Success: { code, expiresAt }; one-time code, hash stored, valid 5 minutes.
+  401: please sign in first; 403: request could not be verified.
+
+GET  /api/auth/desktop/poll?flow=<flow id>       (desktop app)
+  { ready: false } until the browser sign-in finishes, then { ready: true, code }.
+
 POST /api/auth/desktop/exchange
   Request: { code: 64 lowercase hexadecimal characters }
-  Success: { destination }; the one-time code is consumed atomically.`;
+  Success: { user, token, expiresAt, destination }; the one-time code is consumed
+  atomically. Used or expired code: 401.
+
+POST /api/sync/push                              (desktop, Bearer)
+  Request: { mutations: [...] } (at most 200). Last write wins; each item is
+  reported as applied, skipped or rejected. Deletes become tombstones.
+GET  /api/sync/pull[?since=<ISO time>]           (desktop, Bearer)
+  Everything changed after "since", including tombstones, plus server_time,
+  the profile and recent activity. No "since" returns a full snapshot.
+
+GET  /api/search?q=...&scope=all|projects|tasks|ideas
+GET  /api/workspace/browse?kind=tasks|projects&filters=<JSON>&limit=60&offset=0
+GET | POST | DELETE /api/search/recent           (last eight searches)
+GET | POST | DELETE /api/filters                 (saved filters, 30 per page)
+  All owner-scoped, private and no-store; cross-origin requests are refused.
+
+POST | GET /api/notifications/process
+  With x-folio-cron-secret (or Bearer) = FOLIO_CRON_SECRET: processes every
+  user's due reminders. With a signed-in session: only that user's.
+  503 if no secret is configured; 401 for a wrong secret.
+
+DELETE /api/account
+  Same-origin, rate-limited, re-authenticated. Removes the account and all data.
+
+GET /api/health
+  { ok: true } when the database answers, otherwise 500 { ok: false }.`;
 
 const environmentExample = `# Required by src/db/index.ts; local example only.
 DATABASE_URL=postgresql://folio:folio@localhost:5432/folio
+# Optional. Only if your provider gives a separate direct (unpooled) address, as Neon does.
+DATABASE_URL_UNPOOLED=
 
 # Generate a unique secret with: openssl rand -hex 32
 # Use the generated value here; never commit this file.
@@ -352,6 +411,7 @@ GOOGLE_REDIRECT_URI=
 # Optional operational settings
 SMTP_URL=
 SMTP_FROM=
+# Long random value that allows the background reminder check (see chapter 8).
 FOLIO_CRON_SECRET=`;
 
 const sessionCode = `import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
@@ -418,15 +478,15 @@ export async function destroySession() {
 }`;
 
 const tauriConfig = `{
-  "$schema": "https://raw.githubusercontent.com/tauri-apps/tauri/dev/tooling/cli/schema.json",
+  "$schema": "https://schema.tauri.app/config/2",
   "productName": "Folio",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "identifier": "com.folio.workspace",
   "build": {
-    "beforeBuildCommand": "",
-    "beforeDevCommand": "",
-    "frontendDist": "../public",
-    "devUrl": "http://localhost:3000"
+    "beforeBuildCommand": "npm run build:desktop",
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:3000",
+    "frontendDist": "../out"
   },
   "app": {
     "windows": [{
@@ -436,20 +496,24 @@ const tauriConfig = `{
       "minWidth": 900,
       "minHeight": 600,
       "resizable": true,
-      "fullscreen": false,
+      "dragDropEnabled": false,
       "theme": "Dark",
-      "url": "https://folio-management-studio.vercel.app/overview"
+      "url": "index.html"
     }],
     "security": { "csp": null }
   },
   "bundle": {
     "active": true,
     "targets": "all",
+    "publisher": "Folio",
+    "license": "Apache-2.0",
+    "category": "Productivity",
     "icon": [
       "icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png",
       "icons/icon.icns", "icons/icon.ico"
     ],
-    "android": { "debugApplicationIdSuffix": ".debug" }
+    "windows": { "nsis": { "installMode": "currentUser" } },
+    "macOS": { "minimumSystemVersion": "10.15" }
   },
   "plugins": { "deep-link": { "desktop": { "schemes": ["folio"] } } }
 }`;
@@ -478,6 +542,8 @@ pub fn run() {
   builder
     .plugin(tauri_plugin_deep_link::init())
     .plugin(tauri_plugin_opener::init())
+    // Local-first storage: the SQLite copy of the workspace (folio.db).
+    .plugin(tauri_plugin_sql::Builder::default().build())
     .setup(|app| {
       #[cfg(all(debug_assertions, any(target_os = "linux", target_os = "windows")))]
       {
@@ -501,6 +567,7 @@ const desktopListener = `"use client";
 
 import { useEffect } from "react";
 import { isTauri } from "@tauri-apps/api/core";
+import { desktopExchangeHandoffCode, isNetworkError } from "@/lib/desktop/auth-store";
 
 export function DesktopDeepLinkListener() {
   useEffect(() => {
@@ -513,21 +580,16 @@ export function DesktopDeepLinkListener() {
       if (handledCodes.has(code)) return;
       handledCodes.add(code);
       try {
-        const response = await fetch("/api/auth/desktop/exchange", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ code }),
-        });
-        const data = await response.json() as { destination?: string; error?: string };
-        if (!response.ok || !data.destination) {
-          throw new Error(data.error || "Desktop sign-in could not be completed.");
-        }
-        window.location.assign(data.destination);
+        // Posts the code to /api/auth/desktop/exchange and stores the user and
+        // the 90-day token locally. The session gate then shows the workspace.
+        await desktopExchangeHandoffCode(code);
       } catch (error) {
-        console.error("Desktop sign-in exchange failed.", error);
-        window.location.assign(
-          \`/login?error=\${encodeURIComponent("Desktop sign-in could not be completed. Please try again.")}\`,
-        );
+        // Offline is expected and silent; a definite refusal is shown on the sign-in screen.
+        if (!isNetworkError(error)) {
+          window.dispatchEvent(new CustomEvent("folio:desktop-handoff-error", {
+            detail: { message: error instanceof Error ? error.message : "Desktop sign-in could not be completed." },
+          }));
+        }
       }
     };
 
@@ -540,8 +602,8 @@ export function DesktopDeepLinkListener() {
               code && /^[a-f0-9]{64}$/.test(code)) {
             void exchangeCode(code);
           }
-        } catch (error) {
-          console.error("Could not parse a Folio sign-in link.", error);
+        } catch {
+          // A malformed link can never carry a valid code, so it is ignored.
         }
       }
     };
@@ -552,9 +614,7 @@ export function DesktopDeepLinkListener() {
       if (disposed) { unlisten(); return; }
       const currentUrls = await getCurrent();
       if (currentUrls) handleUrls(currentUrls);
-    })().catch((error: unknown) => {
-      console.error("Could not initialize Folio deep-link handling.", error);
-    });
+    })().catch(() => { /* never fatal: email sign-in still works */ });
 
     return () => {
       disposed = true;
@@ -648,11 +708,12 @@ BYOK AI provider           ◄──── authenticated server route; your own 
 
 ┌──────────────────────── Tauri v2 desktop ───────────────────────────────┐
 │ Rust host + native WebView (WebView2 / WKWebView / WebKitGTK)           │
-│ Deep-link plugin + single-instance focus → hosted Folio web application │
+│ Bundled interface (out/) + local SQLite copy of your workspace          │
+│ Sync engine ◄──► /api/sync/push and /api/sync/pull on the Folio server  │
 └─────────────────────────────────────────────────────────────────────────┘
                                       ▲
                        folio://auth?code=... one-time handoff`}/>
-              <p className="leading-8">The deployed Tauri configuration currently points its main window to <code>https://folio-management-studio.vercel.app/overview</code>; its frontend distribution points to <code>../public</code> as a build fallback. That distinction matters: the current shell is a native wrapper around the hosted web experience, not a promise that every server route runs locally inside the desktop bundle. A production self-hosted or offline-first desktop architecture would require separate deployment and local-data decisions.</p>
+              <p className="leading-8">The desktop app is local-first. Its window opens a bundled static copy of the interface (<code>out/index.html</code>, built by <code>npm run build:desktop</code>) and reads and writes a local SQLite database, so it works without a connection. A background sync engine exchanges changes with the same Folio server the website uses, and the desktop app signs in with its own token rather than a browser cookie. Server-only features such as Folio AI and Google Calendar call the website’s API. Chapter 7 describes the desktop app in full.</p>
 
               <SectionTitle id="workspace-runtime">Workspace runtime and state changes</SectionTitle>
               <p className="leading-8">The workspace loader fetches a user’s projects, tasks, subtasks, ideas, milestones, recent activities, and timezone preference in parallel. Each SQL query scopes by the authenticated user ID. The client hook maintains a typed workspace snapshot and performs interactive updates so controls can respond quickly; API success is the authority for durable state. The safe optimistic-update pattern is: capture the prior value, apply the anticipated state, send the mutation, merge the returned canonical row and related timestamps, and restore the prior value with a visible error if the request fails.</p>
@@ -699,15 +760,19 @@ BYOK AI provider           ◄──── authenticated server route; your own 
                   <tbody className="divide-y divide-slate-800">
                     {[
                       ["DATABASE_URL", "PostgreSQL connection string used by the server pool and migration tools. Keep it server-only."],
+                      ["DATABASE_URL_UNPOOLED", "Optional direct (non-pooled) address. Used only for jobs that hold a lock across several statements: creating or updating tables, and the reminder scheduler. Neon’s Vercel integration sets it for you."],
                       ["FOLIO_ENCRYPTION_KEY", "Stable secret for AES-256-GCM token sealing and HMAC state signing. Generate randomly; never expose with NEXT_PUBLIC_."],
                       ["FOLIO_ENCRYPTION_KEY_PREVIOUS", "Optional. Old secret(s), comma-separated, kept while rotating FOLIO_ENCRYPTION_KEY so saved AI keys keep opening and are sealed again with the new secret."],
-                      ["APP_URL", "Canonical HTTPS origin in production; used by OAuth provider readiness checks, outbound URLs, and the Google Calendar redirect and return links. Set it on hosts that run behind a proxy (such as Render) so redirects never use the server’s internal address."],
+                      ["APP_URL", "Canonical HTTPS origin in production; used by OAuth provider readiness checks, outbound URLs, and the Google Calendar redirect and return links. Set it on any host that runs behind a proxy so redirects never use the server’s internal address."],
                       ["NEXT_PUBLIC_APP_URL", "Public app origin used for selected redirect construction. Anything with this prefix is bundled for clients; never put secrets here."],
                       ["GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET", "OAuth web-client credentials used by Google Calendar connect and Google sign-in."],
                       ["GITHUB_CLIENT_ID / GITHUB_CLIENT_SECRET", "OAuth app credentials for GitHub sign-in."],
                       ["GOOGLE_REDIRECT_URI", "Optional explicit Google Calendar callback URI when proxy headers cannot provide the correct public origin."],
                       ["SMTP_URL / SMTP_FROM", "Optional mail transport and sender identity for email features."],
-                      ["FOLIO_CRON_SECRET", "Optional bearer secret for protected scheduled notification processing."],
+                      ["FOLIO_CRON_SECRET", "Optional secret that allows the scheduled reminder check (POST /api/notifications/process). Send it as an x-folio-cron-secret header or a Bearer token. Without it, reminders are only evaluated while someone has Folio open."],
+                      ["CRON_SECRET", "Optional alias that Vercel Cron sends as a Bearer token on a Pro plan. Folio accepts it in place of FOLIO_CRON_SECRET."],
+                      ["NEXT_PUBLIC_FOLIO_API_URL", "Desktop build only. The website address the desktop app talks to. It defaults to https://folio-management-studio.vercel.app; set it as a GitHub Actions variable to point a build at your own deployment."],
+                      ["NEXT_PUBLIC_EMAIL_FEATURES_ENABLED", "Set to true to show email verification and password recovery in the interface. Off by default (see Email features in chapter 3)."],
                     ].map(([name, description]) => <tr key={name}><th className="whitespace-nowrap p-3 align-top font-mono text-xs text-violet-200">{name}</th><td className="p-3 leading-6 text-slate-400">{description}</td></tr>)}
                   </tbody>
                 </table>
@@ -751,6 +816,22 @@ npx drizzle-kit push`}/>
               <Callout kind="Tip" title="Back up both data and secrets">
                 A recoverable deployment needs a PostgreSQL backup and the matching encryption key stored separately in a protected secret manager. A database restore without its token-encryption key can restore Folio records but cannot recover Google refresh credentials.
               </Callout>
+
+              <SectionTitle id="db-troubleshooting">Fixing connection errors</SectionTitle>
+              <p className="leading-8">Run <code>npm run db:check</code> at any time. It contacts <code>DATABASE_URL</code>, prints where it is pointing (provider, host and database, never the password) and, if it fails, the exact cause and the fix. The sign-in and sign-up pages show the same explanation as a notice instead of crashing when the database cannot be reached.</p>
+              <div className="my-6 overflow-x-auto rounded-xl border border-slate-800">
+                <table className="w-full min-w-[560px] text-left text-sm">
+                  <thead className="bg-slate-900 text-xs uppercase tracking-wide text-slate-400"><tr><th className="p-3">Message</th><th className="p-3">Likely cause and fix</th></tr></thead>
+                  <tbody className="divide-y divide-slate-800">
+                    {[
+                      ["password authentication failed for user", "The server answered but refused the password in DATABASE_URL. Copy the full connection string again from your provider (Neon: Dashboard, then Connect, then Copy). It may be a placeholder, an old password, or a reset role. If the password has special characters, encode them first: @ becomes %40, # becomes %23, % becomes %25, ? becomes %3F and / becomes %2F."],
+                      ["ECONNREFUSED, or a timeout", "Nothing is listening at that host and port. Start your local PostgreSQL (for example with Docker) or point DATABASE_URL at a hosted database, and check any IP allow-list."],
+                      ["relation \"folio_users\" does not exist", "You connected, but the tables were never created. Run npm run db:init, then npm run db:verify."],
+                    ].map(([message, fix]) => <tr key={message}><th className="p-3 align-top text-left font-mono text-xs text-violet-200">{message}</th><td className="p-3 leading-6 text-slate-400">{fix}</td></tr>)}
+                  </tbody>
+                </table>
+              </div>
+              <p className="leading-8">After changing an environment file, restart the server: Next.js reads it only at startup. Then <code>npm run db:check</code> should print that it connected and the credentials were accepted. Never run screenshots or destructive tests against a production database; both refuse to start unless the database is a dedicated local one.</p>
             </section>
             )}
 
@@ -777,10 +858,10 @@ npx drizzle-kit push`}/>
               <p className="leading-8">Google sign-in uses <code>openid email profile</code>; Google Calendar authorization is a separate integration flow described later. OAuth credentials belong in server environment variables only. In production, register exact HTTPS callback URLs in provider consoles and set the canonical app origin correctly.</p>
 
               <SectionTitle id="desktop-auth">Desktop deep link: browser to one-time session handoff</SectionTitle>
-              <p className="leading-8">In the desktop sign-in screen, Folio builds the provider URL with <code>desktop=1</code> and calls <code>openUrl</code> from <code>@tauri-apps/plugin-opener</code>; this delegates to the user’s configured system browser (for example, Chrome or Edge on Windows), rather than embedding provider consent in the app webview. After verification, the callback creates a random 256-bit hex code, stores only its hash with a two-minute expiry and safe workspace destination, and redirects to <code>folio://auth?code=…</code>. Tauri’s deep-link plugin delivers that URL to the desktop webview. The client posts the code to <code>/api/auth/desktop/exchange</code>; the server atomically deletes the matching unexpired row before creating a browser session. A stolen or replayed code therefore cannot be exchanged a second time. The native single-instance plugin raises/focuses the existing window and forwards a second-launch URL instead of opening a competing session window.</p>
+              <p className="leading-8">Email and password sign-in happens inside the desktop app against <code>/api/auth/desktop/login</code> and <code>/register</code>; no browser cookie is created. Google and GitHub cannot run inside an embedded window, so the app builds the provider address with <code>desktop=1</code> and a random flow id and opens it in the user’s system browser with <code>openUrl</code> from <code>@tauri-apps/plugin-opener</code>. After the provider confirms the person, the callback creates a random 256-bit hex code, stores only its hash with a <strong>five-minute</strong> expiry, and redirects the browser to <code>/desktop-auth?code=...</code>. That page opens <code>folio://auth?code=...</code>, and Tauri’s deep-link plugin delivers the URL to the app. The app also polls <code>/api/auth/desktop/poll</code> with its flow id, so a blocked link does not stop the sign-in. Either way the app posts the code to <code>/api/auth/desktop/exchange</code>, which deletes the matching unexpired row and mints a 90-day desktop token in one step, so a stolen or replayed code cannot be used a second time. The single-instance plugin focuses the running window and forwards a second-launch URL instead of opening a competing copy. The full walk-through, including what the browser page shows, is in chapter 7.</p>
               <CodeBlock language="rust · src-tauri/src/lib.rs" code={rustDeepLink}/>
               <CodeBlock language="typescript · deep-link listener excerpt" code={desktopListener}/>
-              <p className="leading-8">The exact callback route validates <code>folio://auth</code> and a 64-character lowercase hex code before contacting the exchange endpoint. The exchange endpoint applies same-origin checks, validates request JSON, hashes the code, checks expiry, and consumes the handoff in one SQL delete-returning operation. The returned destination is selected on the server from an allowlisted set of workspace paths; never navigate to a raw user-provided URL.</p>
+              <p className="leading-8">The listener accepts only <code>folio://auth</code> with a 64-character lowercase hex code before contacting the exchange endpoint, which validates the request JSON, hashes the code, checks expiry, and consumes the handoff in one SQL delete-returning operation. The destination it returns is chosen on the server from an allowlisted set of workspace paths; never navigate to a raw user-provided URL. The <code>/desktop-auth</code> page is marked <code>noindex</code> and sends no referrer, because its address can hold a one-time code.</p>
               <Callout kind="Note" title="The protocol is an input boundary">
                 Custom URL schemes can be invoked by other local applications. Treat every URL as untrusted input, enforce a strict path/host/parameter allowlist, keep handoff codes short-lived and one-time, and never place a long-lived session token in a deep link.
               </Callout>
@@ -794,6 +875,23 @@ npx drizzle-kit push`}/>
                 <li>Test expiry, cancellation, replay, account-link mismatch, and second-instance launch as first-class flow branches.</li>
               </ul>
               <p className="mt-3 leading-8">The session token is a bearer credential: possession grants the associated account’s authority. Hashing it at rest limits exposure from database reads, but does not replace TLS, cookie protections, authorization checks, or session invalidation. Rotate sessions on authentication boundaries, expire them server-side, and make account deletion and recovery invalidate existing credentials. If adding a new OAuth provider, validate the provider’s identity token or fetch profile through its authenticated API; a matching email string without a verified-email guarantee is not proof of identity.</p>
+
+              <SectionTitle id="account-deletion">Deleting your account</SectionTitle>
+              <p className="leading-8">Anyone can erase their account and everything in it: <strong>Settings, then Account, then Danger Zone, then Delete account</strong>. A dialog lists what will go: projects and milestones, tasks and sub-tasks, ideas, connected Google Calendar accounts and their encrypted credentials, Folio AI conversations, saved AI keys and preferences, and the account itself with its passwords, linked sign-ins and sessions. The button stays disabled until you type your email address (or <em>delete my account</em>) and, for password accounts, your current password. Accounts that signed in only with Google or GitHub confirm with the typed email.</p>
+              <p className="mt-4 leading-8">On the server, <code>DELETE /api/account</code> takes the user from the session cookie, never from the request, checks same-origin, rate-limits the attempt and revokes the Google Calendar refresh token on a best-effort basis. It then deletes every child table in dependency order, followed by the user row, inside a single transaction, so a failure rolls everything back. Every statement is scoped to that user, and shared tables such as the scheduler log and rate limits are never touched. Afterwards the session cookie is cleared and the browser returns to the home page with a short confirmation; an old session receives 401.</p>
+
+              <SectionTitle id="email-features">Email features</SectionTitle>
+              <p className="leading-8">Email verification and password recovery are fully built on the server, but they are hidden in the interface unless <code>NEXT_PUBLIC_EMAIL_FEATURES_ENABLED</code> is <code>true</code> (the default is off). The switch only affects what people see: the <em>Forgot your password?</em> link, <code>/recover</code>, verification prompts and <code>/verify-email</code> show a calm notice instead. The server routes keep working, with single-use recovery links that last 30 minutes and verification links that last 24 hours.</p>
+              <ul className="mt-3 list-disc space-y-2 pl-6 leading-8">
+                <li>An address counts as verified only when a valid verification link is used, or when the provider itself says so: Google’s <code>email_verified</code> claim, or GitHub’s verified-email list, never the public profile email. A password reset never verifies an address.</li>
+                <li>No page or action requires a verified email.</li>
+                <li>Email errors are generic and never show mail settings. A failed delivery is never recorded as sent.</li>
+                <li>To turn the features on: set <code>SMTP_URL</code> and <code>SMTP_FROM</code> (port 465 uses implicit TLS; 587 and 25 use STARTTLS), try it on a staging copy, then set the flag and redeploy, because <code>NEXT_PUBLIC_</code> values are fixed at build time.</li>
+              </ul>
+              <p className="mt-4 leading-8">Folio sends mail over ordinary SMTP with Nodemailer, so any provider works. With <strong>Resend</strong>, use its SMTP relay. You need a domain you own, verified with the DKIM and SPF records Resend shows you (DMARC is recommended), and <code>SMTP_FROM</code> must use that domain. Set these as server variables only, never as <code>NEXT_PUBLIC_</code>. If SMTP is not set up, Folio skips sending quietly and sign-up and sign-in still work.</p>
+              <CodeBlock language=".env · Resend example" code={`SMTP_URL="smtps://resend:YOUR_RESEND_API_KEY@smtp.resend.com:465"
+SMTP_FROM="Folio <hello@mail.your-domain.example>"`}/>
+              <p className="mt-4 leading-8">In local development, <code>http://localhost:3000/dev/emails</code> opens an <strong>email preview studio</strong>. It shows all six email templates in desktop (640 px), mobile (375 px) and plain-text views, checks the buttons and links, and tries awkward names such as a missing, very long or special-character name.</p>
             </section>
             )}
 
@@ -838,6 +936,27 @@ function milestoneProgress(milestone: Milestone, tasks: Task[]) {
               <p className="mt-3 leading-8">Treat <code>status</code> as the workflow vocabulary and keep the compatibility <code>completed</code> flag synchronized in every write path, including bulk edits, AI proposals, imports, and task conversion. Set and clear <code>completedAt</code> at the same time as the status transition. These values answer different questions: status explains the workflow stage; the timestamp records when completion occurred. Reopening a task should not leave a stale completion timestamp that analytics can mistake for a current completion.</p>
               <p className="mt-3 leading-8">Progress percentages are useful summaries but can hide blocked work and unequal task sizes. They count tasks equally in the current helper, so a one-minute checkbox and a multi-day deliverable each contribute one unit. If weighted progress is introduced, define the weight source and behavior for tasks without estimates, then label the metric clearly. Health should combine a small number of explainable signals and remain derived so that changing a deadline does not require a separate consistency migration.</p>
               <p className="mt-3 leading-8">For larger workspaces, compute view projections from indexed server queries rather than repeatedly scanning all tasks in every component. Keep keyboard navigation in a roving-focus model, announce status changes to screen readers, and provide buttons or menus as alternatives to drag-only operations. On concurrent edits, the API response is canonical; stale client snapshots should be reconciled or refreshed rather than written back wholesale.</p>
+
+              <SectionTitle id="search-filters">Search, filters &amp; saved views</SectionTitle>
+              <p className="leading-8"><strong>Global search</strong> opens from the header search button or with <kbd>Ctrl</kbd> + <kbd>K</kbd> (<kbd>Cmd</kbd> + <kbd>K</kbd> on a Mac). It looks through projects, tasks and ideas at once, or one kind at a time, and shows status, priority, project and the matching snippet with your words highlighted. Use the arrow keys to move, <kbd>Enter</kbd> to open and <kbd>Esc</kbd> to close. Titles rank above matches that are only in the notes, and task notes, labels and project names are searchable. Folio keeps your last eight searches, which you can remove one by one or clear. Half-typed words are not saved.</p>
+              <p className="mt-4 leading-8"><strong>Filters</strong> work on the Tasks and Projects pages and apply as you change them. Tasks can be filtered by status, priority, project (or none), labels, a due-date range, overdue, today, this week, upcoming, completed and no due date. Projects can be filtered by status, priority, progress range, start and deadline ranges, overdue, due this week, no deadline and archived. Choices inside one filter (for example two statuses) mean <em>either</em>; separate filters mean <em>and</em>. You can sort by created, updated, due date, priority or name, and empty dates always stay last.</p>
+              <p className="mt-4 leading-8"><strong>Saved filters</strong> keep a query, its filters and its sort order under a name. Save one, reapply it from the Saved menu, or delete it. You can keep up to 30 per page, and a duplicate name gets a friendly message. Switching between Board, List and Calendar (or Grid and List for projects) keeps your filters. Results load 60 at a time with <em>Load more</em> and an accurate total.</p>
+              <ul className="mt-3 list-disc space-y-2 pl-6 leading-8">
+                <li><strong>On the web</strong>, <code>GET /api/search</code> and <code>GET /api/workspace/browse</code> run every condition, sort and count in PostgreSQL, using full-text matching with a plain substring fallback. Input is debounced by 220 ms, an older answer can never replace a newer one, and every query is parameterised, bounded and limited to the signed-in person’s own records. Recent searches and saved filters have their own routes (<code>/api/search/recent</code>, <code>/api/filters</code>).</li>
+                <li><strong>On the desktop</strong>, the same screens search and filter the local SQLite copy, so they work offline and give the same results.</li>
+                <li>Relative dates such as <em>today</em> and <em>this week</em> (Monday to Sunday) use the timezone saved in your notification settings, falling back to UTC.</li>
+                <li>Folio does not search Google Calendar events or notifications, and there is no assignee filter, because tasks belong to one person.</li>
+              </ul>
+
+              <SectionTitle id="reminders">Reminders &amp; notifications</SectionTitle>
+              <p className="leading-8">Folio can remind you about a task at a time you choose, about tasks that are due soon or overdue, about projects and milestones, and about Google Calendar events. Choose what you want, your timezone and your quiet hours under <strong>Settings, then Notifications &amp; reminders</strong>. Reminders appear in the bell menu in the top bar.</p>
+              <ul className="mt-3 list-disc space-y-2 pl-6 leading-8">
+                <li><strong>No duplicates.</strong> Every reminder is recorded once. Even if you clear a notification, the same reminder is never created again.</li>
+                <li><strong>Quiet hours.</strong> A reminder that falls inside your quiet hours waits and is sent when they end, unless you finished or cancelled the task or event in the meantime.</li>
+                <li><strong>Catching up.</strong> After downtime, reminders that came due while Folio was unreachable are created on the next check, including missed calendar reminders from the last twelve hours.</li>
+                <li><strong>Honest status.</strong> The settings panel tells you whether the background check is set up. Until it is, it says so, and reminders are only worked out while someone has Folio open. It shows when the check last ran.</li>
+              </ul>
+              <p className="mt-4 leading-8">Setting up the background check takes one secret and two GitHub settings; the steps are in chapter 8 under <em>Reminders in the background</em>. Behind the scenes each check is protected by a database lock, so two overlapping runs never create the same reminder twice.</p>
             </section>
             )}
 
@@ -1005,7 +1124,7 @@ POST   /api/ai/keys/models          // { provider, apiKey? } -> { models: [{ id,
               <ul className="mt-3 list-disc space-y-2 pl-6 leading-8">
                 <li><strong>Questions only when they matter.</strong> If one missing fact would change the plan, Folio AI asks a short multiple-choice question. Tap an answer, choose <em>Something else</em> to type your own, or press <em>You decide</em>. It does not ask about things it can work out itself.</li>
                 <li><strong>You approve before anything changes.</strong> The plan appears as a project with its milestones and tasks, with dates and priorities. Plans that delete something need an extra tick.</li>
-                <li><strong>Plans run inside the server.</strong> Approving a plan does not call the site’s own web address, so it works the same on Render, Vercel or your own server. A step that cannot run is skipped with a plain reason, and the other steps still run.</li>
+                <li><strong>Plans run inside the server.</strong> Approving a plan does not call the site’s own web address, so it works the same on Vercel or your own server. A step that cannot run is skipped with a plain reason, and the other steps still run.</li>
                 <li><strong>A plan that cannot be used is fixed once.</strong> If the model writes a plan that is cut off or has a mistake, Folio sends it back once and asks for that part again before showing you anything. If that fails too, you see a short message and nothing is changed.</li>
               </ul>
 
@@ -1025,45 +1144,224 @@ POST   /api/ai/keys/models          // { provider, apiKey? } -> { models: [{ id,
 
             {chapterId === "desktop" && (
             <section id="desktop" className="scroll-mt-24">
-              <ChapterTitle number="07" title="Cross-Platform Desktop Client (Tauri v2 Manual)" lead="Tauri supplies a compact Rust host around the operating system’s WebView, with narrowly scoped plugins for opener behavior, custom deep links, and single-instance handling." />
-              <SectionTitle id="tauri-architecture">Rust core and native WebViews</SectionTitle>
-              <p className="leading-8">Tauri’s Rust process owns the native window and plugin lifecycle; the UI is rendered by the operating system’s WebView: WebView2 on Windows, WKWebView on macOS, and WebKitGTK on Linux. That avoids bundling a separate browser engine but means platform WebView versions and system dependencies affect runtime behavior. The configured plugins include deep-link, opener, logging in development, and single-instance on desktop. Keep the Tauri command surface small, validate all webview input, and grant only capabilities required by the app.</p>
-              <p className="mt-4 leading-8">The current window uses a 1280×820 initial size, minimum size 900×600, dark native theme, and a hosted production URL. The active Tauri config sets <code>csp</code> to <code>null</code>; this is permissive and should be revisited before embedding arbitrary remote content or expanding native permissions. A strict content security policy must account for the actual app origin and required API connections rather than being copied blindly.</p>
+              <ChapterTitle number="07" title="The Desktop App (Tauri v2)" lead="Folio Desktop is a small native shell around the same interface as the website. It starts from files on your computer, keeps your workspace in a local SQLite database and syncs with the website in the background, so it keeps working with the internet switched off." />
+              <SectionTitle id="tauri-architecture">Local-first, not a window onto the website</SectionTitle>
+              <p className="leading-8">The window does not load the website. It opens a bundled copy of the interface, <code>out/index.html</code>, which <code>npm run build:desktop</code> produces. That script runs <code>next build</code> with <code>NEXT_PUBLIC_DESKTOP_BUILD=1</code> and <code>output: &quot;export&quot;</code>. A static export cannot contain server routes or server-rendered pages, so the script moves the web-only parts (the API, sign-in and sign-up pages, docs, download, privacy and terms) aside, builds, and puts everything back, even when the build fails. It also sets aside any other page that declares a dynamic setting such as <code>force-dynamic</code>, which a static export cannot contain. Your working folder is never left changed.</p>
+              <p className="mt-4 leading-8">Tauri’s Rust process owns the native window and the plugins: deep links (<code>folio://</code>), the system opener, single-instance, SQL and logging in development. The interface itself is drawn by the operating system’s WebView (WebView2 on Windows, WKWebView on macOS, WebKitGTK on Linux), so the installer stays small.</p>
+              <ul className="mt-3 list-disc space-y-2 pl-6 leading-8">
+                <li><strong>Reads are local.</strong> Projects, milestones, tasks, sub-tasks and ideas live in <code>folio.db</code> in the app’s config folder (tables <code>local_projects</code>, <code>local_tasks</code>, <code>local_milestones</code>, <code>local_subtasks</code>, <code>local_ideas</code>). Every screen reads from it, so lists open instantly and work offline. Search and filters run on the same local copy.</li>
+                <li><strong>Writes are local first.</strong> A change is saved to SQLite and added to an outbox table, <code>sync_queue</code>, that the sync engine sends later. Nothing waits for the network.</li>
+                <li><strong>Cloud features use the website’s API.</strong> The interface calls relative addresses such as <code>/api/ai/...</code>. A small fetch bridge rewrites them to the Folio server and adds the app’s sign-in token, so those screens need no special code. The address is the first of: a per-computer override saved as <code>folio.desktop.apiBase</code>, <code>NEXT_PUBLIC_FOLIO_API_URL</code> set when the app was built, or <code>https://folio-management-studio.vercel.app</code>. An address Folio no longer runs on, such as the old Render one, is skipped.</li>
+              </ul>
+              <Callout kind="Note" title="Dragging cards on the desktop app">
+                Tauri’s own file-drop handler replaces the web view’s drag handler on Windows, which stops the browser’s drag and drop. Without a fix, the Kanban board, the Ideas board and the task calendar would not react when you drag a card. Folio sets <code>dragDropEnabled</code> to <code>false</code> on the window and does not use file drops anywhere. The release check (<code>npm run check:desktop</code>) fails if that setting is ever removed. You can also move a card without dragging: focus it and press Shift with the left or right arrow, or use <strong>Move to</strong> in its menu.
+              </Callout>
+
+              <SectionTitle id="desktop-signin">Signing in from the app</SectionTitle>
+              <p className="leading-8"><strong>Email and password</strong> are typed into the app’s own sign-in screen and sent straight to Folio’s server over HTTPS (<code>/api/auth/desktop/login</code> and <code>/api/auth/desktop/register</code>). The server answers with a 90-day sign-in token, which the app keeps in its local database. No web cookie is created. <strong>Google and GitHub</strong> do not allow sign-in inside an embedded window, so those two go through your normal browser, and the app takes over when you are done. The provider’s password and secrets never reach the app.</p>
+              <ol className="my-5 list-decimal space-y-2 pl-6 leading-7">
+                <li>Choosing Google or GitHub makes a random flow id and opens that provider’s sign-in, through Folio, in your default browser.</li>
+                <li>When the provider confirms you, the server creates a one-time code (64 hex characters). Only its hash is stored, and it expires after five minutes.</li>
+                <li>The browser lands on <code>/desktop-auth</code>. The page says <em>You’re signed in</em> and opens <code>folio://auth?code=...</code>. On this path no web session is created, so the browser stays signed out and only the app is signed in.</li>
+                <li>The app also asks <code>GET /api/auth/desktop/poll?flow=...</code> every two seconds for up to ten minutes, so it signs in even when the browser is not allowed to open the link, for example when the app was started by hand. Whichever arrives first wins.</li>
+                <li>The app sends the code to <code>/api/auth/desktop/exchange</code>. The server deletes the code in the same step that accepts it and returns your profile and a 90-day sign-in token, which the app keeps in its local database. Sending the code again fails with “This sign-in code expired or was already used.”</li>
+              </ol>
+              <p className="leading-8">If you are already signed in to Folio on the web when <code>/desktop-auth</code> opens, the page asks <code>POST /api/auth/desktop/handoff</code> for a code (same-origin, using your session) and then hands it over the same way. Any problem is explained in plain English with a <strong>Try again</strong> button, and a button back to sign-in when the session expired.</p>
+              <p className="leading-8">The Rust side and the listener code are shown in chapter 3, under <em>Desktop protocol handoff</em>.</p>
+              <Callout kind="Note" title="The protocol is an input boundary">
+                Other programs on the computer can open a <code>folio://</code> link. The app only accepts <code>folio://auth</code> with a 64-character hex code, the code is one-time and short-lived, and a long-lived token is never placed in a link. A second launch focuses the running window instead of opening a second copy.
+              </Callout>
+
+              <SectionTitle id="desktop-sync">Offline use and sync</SectionTitle>
+              <p className="leading-8">The sync engine is a background worker. It never sits in front of what you see, and it never shows an error window for a lost connection.</p>
+              <ul className="mt-3 list-disc space-y-2 pl-6 leading-8">
+                <li><strong>When it runs.</strong> At launch, every 60 seconds, and when the operating system reports that the network is back. One round runs at a time.</li>
+                <li><strong>Push.</strong> The outbox is sent to <code>/api/sync/push</code> in batches of 200. Entries the server has dealt with, whether applied, skipped or refused, are removed from the outbox.</li>
+                <li><strong>Pull.</strong> <code>/api/sync/pull?since=...</code> returns what changed on the server. The newer edit wins (last write wins); a deletion arrives as a marker (<code>deleted_at</code>) and the app removes the row from its local copy.</li>
+                <li><strong>Offline.</strong> A dropped connection is caught quietly. The status turns grey (offline) and the outbox waits in SQLite until the network returns. Nothing is lost.</li>
+                <li><strong>An expired sign-in never erases data.</strong> The top bar asks you to sign in again, and everything you already have keeps working. Only <strong>Sign out</strong> clears the session.</li>
+                <li><strong>A different account.</strong> If you sign in as someone else, the local copy is wiped first, so one person’s data can never appear for another.</li>
+                <li><strong>New accounts.</strong> A brand-new account goes through the same ten-step welcome as the web. Each step is saved even if Folio’s server cannot be reached, and is sent once you are back online.</li>
+              </ul>
+              <p className="mt-4 leading-8">Folio AI, Google Calendar and other server features need the internet and use the same sign-in token. They stop with a short plain-English message when offline; the rest of the app is unaffected.</p>
 
               <SectionTitle id="tauri-config">tauri.conf.json reference</SectionTitle>
-              <p className="leading-8">This listing reproduces the relevant current repository configuration. Build output targets and icon paths must exist for release packaging. The empty before-build commands mean this config does not invoke a Next.js build; in this deployment, the window loads the hosted application URL.</p>
+              <p className="leading-8">This is the real window and bundle configuration, shortened. <code>frontendDist</code> points at the static export and <code>beforeBuildCommand</code> builds it. The Content Security Policy is still <code>null</code>; because the app now loads only its own bundled files this is a smaller risk than before, but a strict policy is still worth adding before the app loads anything remote.</p>
               <CodeBlock language="json · src-tauri/tauri.conf.json" code={tauriConfig}/>
 
               <SectionTitle id="desktop-packaging">Cross-platform packaging, signing, and releases</SectionTitle>
-              <p className="leading-8">Tauri’s bundle targets can generate platform-native packages when the correct target toolchain and packaging dependencies are installed. Windows releases may produce an NSIS <code>.exe</code> installer and an MSI package. macOS release builds target both <code>aarch64-apple-darwin</code> and <code>x86_64-apple-darwin</code>; combine/sign/notarize them according to the project’s release process before publishing a universal DMG. Linux bundles can produce a Debian <code>.deb</code> and an AppImage where the required system libraries and bundler are available. Build each target on a supported CI runner or use a properly provisioned cross-compilation environment; a successful local compile does not attest that artifacts install on every supported distribution.</p>
-              <CodeBlock language="release commands · target examples" code={`# Inspect bundle target options for the installed Tauri CLI:
-npx tauri build --help
+              <p className="leading-8">Releases are built by GitHub Actions, not by Vercel, and the desktop folder is left out of the website upload by <code>.vercelignore</code>. The workflow in <code>.github/workflows/release.yml</code> starts when a tag beginning with <code>v</code> is pushed, or when you run it by hand.</p>
+              <ol className="my-5 list-decimal space-y-2 pl-6 leading-7">
+                <li><strong>Verify.</strong> One Ubuntu job runs lint, the Vercel ignore check, the desktop settings check, the offline-sync tests, the unit tests and a full <code>build:desktop</code>. If any of them fails, nothing is built.</li>
+                <li><strong>Build.</strong> Windows, Linux and macOS build in parallel with <code>tauri-action</code>. On a version tag it publishes the files to a GitHub release; on a manual run it builds them as a pre-release.</li>
+              </ol>
+              <CodeBlock language="installer file names (V = version)" code={`Windows   Folio_V_x64-setup.exe     Folio_V_x64_en-US.msi
+macOS     Folio_V_universal.dmg     (Apple Silicon and Intel)
+Linux     folio_V_amd64.deb         Folio_V_amd64.AppImage
 
-# Windows: run on a Windows runner with the WebView2 runtime/toolchain.
-npx tauri build --bundles nsis,msi
-
-# macOS: build both architectures on a macOS runner.
-npx tauri build --target aarch64-apple-darwin --bundles dmg
-npx tauri build --target x86_64-apple-darwin --bundles dmg
-
-# Linux: provision the documented GTK/WebKitGTK and packaging dependencies.
-npx tauri build --bundles deb,appimage`}/>
-              <p className="leading-8">Artifact names are determined by the Tauri bundle configuration and target. Release automation should inspect the actual produced filenames, generate checksums, attach provenance, and publish versioned artifacts; do not hardcode a download link to a file that has not been built and uploaded. The landing-page download menu should track the release pipeline’s real artifacts.</p>
-              <p className="mt-4 leading-8">For Windows, sign installers and binaries with a protected code-signing certificate or a managed signing provider such as SignPath.io, timestamp signatures, and verify signatures before release. SmartScreen reputation is earned over time and may still warn on a new publisher; do not advise users to bypass the warning. For macOS, sign with a Developer ID Application certificate, enable hardened runtime as appropriate, submit the DMG/app for Apple notarization, staple the notarization ticket, and verify with platform tools such as <code>codesign</code> and <code>spctl</code>. For Linux, publish signed repository metadata or checksums/signatures and document distro dependencies. Do not disable Gatekeeper or instruct users to bypass platform security; resolve signing/notarization failures and distribute verifiable, correctly signed artifacts.</p>
-              <p className="mt-4 leading-8">The repository release workflow runs Windows, Ubuntu, and macOS jobs from a version tag or manual dispatch, installs the Node and Rust toolchains, provisions Linux WebKitGTK dependencies, and requests a universal Apple target on macOS. Before expanding that workflow, verify what the action actually emits for each platform and use the exact resulting case-sensitive asset names in the website download menu. A release manifest or generated asset list is safer than maintaining guessed filenames in multiple places. Keep preview builds distinct from stable releases and make the app version, Git tag, release title, and migration compatibility traceable to the same source revision.</p>
-              <p className="mt-4 leading-8">The desktop wrapper loads the hosted web app, so testing must cover network conditions as well as native installation. Verify the app’s login path opens the system browser, the protocol handler returns to the already-running process, the window is restored from minimized state, and an expired or reused handoff code fails safely. Test upgrades over an earlier version, clean installs, uninstall behavior, and whether protocol registration remains correct after an update. Record the OS image and WebView version used for release qualification.</p>
-              <Callout kind="Warning" title="Treat remote web content and native capabilities as one security boundary">
-                Because the desktop shell currently loads a hosted site, a compromise or misconfiguration of that origin affects the desktop UI too. Keep remote content trusted, use a restrictive CSP, avoid broad shell permissions, and require explicit confirmation for sensitive native actions.
+# Each platform also publishes SHA256SUMS-<platform>.txt`}/>
+              <p className="leading-8">The Download page builds its links from the version written in <code>src/lib/desktop-downloads.ts</code>, so the version there must match the tag. <code>npm run check:desktop</code> fails if <code>package.json</code>, <code>tauri.conf.json</code>, <code>Cargo.toml</code> and <code>desktop-downloads.ts</code> disagree.</p>
+              <Callout kind="Warning" title="The installers are not code-signed yet">
+                Windows SmartScreen can show a “Windows protected your PC” warning for a publisher it has not seen before, and macOS may ask you to confirm the first launch. Check the SHA-256 file next to the download if you want to be sure the file is intact. Code signing and a Microsoft Store listing are planned; until then, do not turn off your security tools to run Folio.
               </Callout>
               <h3 className="mt-8 text-lg font-semibold text-white">Release checklist</h3>
               <ul className="mt-4 list-disc space-y-2 pl-6 leading-7 text-slate-400">
-                <li>Confirm app version, product identifier, icons, and custom protocol registration.</li>
-                <li>Build on supported CI images and verify every requested target exists.</li>
-                <li>Sign and timestamp Windows artifacts; sign, notarize, and staple macOS artifacts.</li>
-                <li>Install-test packages on clean supported OS images and confirm upgrade/uninstall behavior.</li>
-                <li>Verify deep links, OAuth handoff, second-instance focus, and expired-code behavior.</li>
-                <li>Publish checksums, release notes, source revision, and artifact provenance together.</li>
+                <li>Change the version in all four places and add a CHANGELOG entry. Never reuse a version number.</li>
+                <li>Run <code>npm run lint</code>, <code>npm run typecheck</code>, <code>npm run build</code> and <code>npm run build:desktop</code>.</li>
+                <li>Push the tag, wait for all three platform jobs to finish, and open the release to see every installer and checksum file.</li>
+                <li>Install on a clean computer and confirm sign-in with Google, GitHub and email returns to the app.</li>
+                <li>Turn the network off and confirm you can still create a task, drag a card on the Kanban board and see it sync after reconnecting.</li>
+                <li>Install over the previous version and confirm your data and sign-in are still there.</li>
               </ul>
+
+              <SectionTitle id="desktop-uninstall">Installing &amp; uninstalling</SectionTitle>
+              <p className="leading-8">Folio’s installer carries the Folio icon and shows the licence, terms and privacy text during setup. On Windows it installs for the current user only (no administrator prompt), adds a Start menu entry and registers the <code>folio://</code> link. Linux gets a <code>.deb</code> or a portable AppImage; macOS gets a drag-to-Applications disk image for macOS 10.15 or newer. <strong>Uninstalling never deletes your Folio account.</strong> Synced data stays in the cloud and returns when you sign back in.</p>
+              <ul className="mt-3 list-disc space-y-2 pl-6 leading-8">
+                <li><strong>Windows.</strong> Settings, then Apps, then Folio, then Uninstall. The uninstaller closes a running Folio for you, removes the app, shortcuts and registry entries, and offers a <strong>Delete the application data</strong> box. Leave it empty to keep your local workspace for a later reinstall. Tick it to remove <code>%APPDATA%\com.folio.workspace</code> (the database and saved sign-in) and the web view profile in <code>%LOCALAPPDATA%\com.folio.workspace</code>.</li>
+                <li><strong>Linux.</strong> <code>sudo apt remove folio</code> keeps your local data in <code>~/.config/com.folio.workspace</code>. <code>sudo apt purge folio</code> removes the app and that data.</li>
+                <li><strong>macOS.</strong> Drag Folio from Applications to the Trash. Local data stays in <code>~/Library/Application Support/com.folio.workspace</code> until you delete it.</li>
+              </ul>
+              <Callout kind="Tip" title="Works with McAfee, Norton and Windows Security">
+                Before it replaces or removes files, the installer closes Folio in three independent ways: a normal window close, then a search for any process running from Folio’s install folder (including its web view helpers), then Windows’ own <code>taskkill</code>. This does not depend on any antivirus product. If something still refuses to close, a plain-English window explains how to close Folio by hand and offers <strong>Retry</strong> instead of failing.
+              </Callout>
+              <p className="leading-8"><strong>Stuck on an old build?</strong> Versions before 1.2 installed the program as <code>app.exe</code> and could stop with “Folio is currently running… unable to kill Folio”. Close it by hand (Ctrl + Shift + Esc, then End task for Folio or <code>app.exe</code> and any “Microsoft Edge WebView2” entries for Folio), then install the new version over it. From 1.2 the program is <code>folio.exe</code> and the installer handles this itself.</p>
+            </section>
+            )}
+
+            {chapterId === "operations" && (
+            <section id="operations" className="scroll-mt-24">
+              <ChapterTitle number="08" title="Hosting, Reminders & Releases" lead="Everything you need to run Folio yourself or ship a new version: deploying the website on Vercel, getting reminders to fire while nobody has Folio open, publishing the desktop app, and fixing the problems people hit most often." />
+
+              <SectionTitle id="vercel-deploy">Deploy on Vercel</SectionTitle>
+              <p className="leading-8">Folio’s website and API are one Next.js app. On Vercel that is a single service called <code>app</code>, described by <code>vercel.json</code>. The desktop app is built by GitHub Actions instead, so <code>.vercelignore</code> leaves out <code>/src-tauri/</code>, <code>/desktop/</code> and <code>/.github/</code>.</p>
+              <CodeBlock language="json · vercel.json" code={`{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "services": {
+    "app": { "root": ".", "framework": "nextjs" }
+  },
+  "rewrites": [
+    { "source": "/(.*)", "destination": { "service": "app" } }
+  ]
+}`}/>
+              <ol className="my-5 list-decimal space-y-2 pl-6 leading-7">
+                <li>In Vercel choose <strong>Add New, then Project</strong>, and import your fork or <code>PratikPrasad1813/FOLIO</code>. Leave the build settings alone; <code>vercel.json</code> provides them.</li>
+                <li><strong>Add a database.</strong> The simplest way is the Neon integration in the Vercel Marketplace. It adds <code>DATABASE_URL</code> (pooled, for everyday requests) and <code>DATABASE_URL_UNPOOLED</code> (direct). Folio uses the direct address only for the few jobs that hold a lock across several statements, which are creating or updating tables and the reminder scheduler. With your own PostgreSQL, set <code>DATABASE_URL</code> and, if your provider offers both, the direct one too. Folio creates and updates its own tables the first time it runs.</li>
+                <li>Add the variables below and deploy. Variables that start with <code>NEXT_PUBLIC_</code> are baked in at build time, so redeploy after changing one.</li>
+              </ol>
+              <div className="my-6 overflow-x-auto rounded-xl border border-slate-800">
+                <table className="w-full min-w-[560px] text-left text-sm">
+                  <thead className="bg-slate-900 text-xs uppercase tracking-wide text-slate-400"><tr><th className="p-3">Variable</th><th className="p-3">What it is for</th></tr></thead>
+                  <tbody className="divide-y divide-slate-800">
+                    {[
+                      ["DATABASE_URL, DATABASE_URL_UNPOOLED", "PostgreSQL, as described above."],
+                      ["FOLIO_ENCRYPTION_KEY", "Locks every saved AI key and Google token. Use the same value on every host. Make one with openssl rand -hex 32. If you change it on purpose, keep the old value in FOLIO_ENCRYPTION_KEY_PREVIOUS."],
+                      ["APP_URL, NEXT_PUBLIC_APP_URL", "Your public address, for example https://folio.example.com. Sign-in with Google or GitHub and the Calendar connection need the exact address. If both are empty, Folio uses the address Vercel gives the deployment, which is fine for a first test."],
+                      ["FOLIO_CRON_SECRET", "A long random value that allows the background reminder check."],
+                      ["GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET", "Google sign-in and Google Calendar."],
+                      ["GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET", "Sign-in with GitHub."],
+                      ["SMTP_URL, SMTP_FROM, NEXT_PUBLIC_EMAIL_FEATURES_ENABLED", "Optional. Only if you want to send email."],
+                    ].map(([name, description]) => <tr key={name}><th className="whitespace-nowrap p-3 align-top font-mono text-xs text-violet-200">{name}</th><td className="p-3 leading-6 text-slate-400">{description}</td></tr>)}
+                  </tbody>
+                </table>
+              </div>
+              <p className="leading-8"><strong>Sign-in addresses.</strong> When the site moves to a new address, add it in each provider’s console and keep the old one until you have switched over. In your GitHub OAuth app, set the callback to <code>https://YOUR-HOST/api/auth/oauth/github/callback</code>. In your Google OAuth client, add both <code>https://YOUR-HOST/api/auth/oauth/google/callback</code> and <code>https://YOUR-HOST/api/integrations/google/callback</code> as authorised redirect URIs.</p>
+              <p className="mt-4 leading-8"><strong>Folio AI on Vercel</strong> needs nothing beyond <code>FOLIO_ENCRYPTION_KEY</code>, because each person brings their own provider key. A reply may run for up to 300 seconds and running an approved plan up to 120 seconds, which fits Vercel’s defaults. A normal reply takes a few seconds.</p>
+              <p className="mt-4 leading-8"><strong>Check it works.</strong> Open <code>https://YOUR-HOST/api/health</code>; it should answer <code>{'{"ok":true}'}</code>. Then create an account, make a project and a task, open Folio AI, save your key in AI Settings and press <strong>Test connection</strong>. For reminders, run the workflow described next and look for a green tick.</p>
+
+              <SectionTitle id="reminders-cron">Reminders in the background</SectionTitle>
+              <p className="leading-8">Reminders are created by one endpoint, <code>/api/notifications/process</code>. Something has to call it regularly. Vercel’s free (Hobby) plan allows a cron job only once a day and fails the whole deployment if a schedule runs more often, which is why <code>vercel.json</code> has no <code>crons</code> entry. Folio ships a GitHub Actions workflow instead, <code>.github/workflows/reminders.yml</code>. It calls your site every 10 minutes and works with any host.</p>
+              <ol className="my-5 list-decimal space-y-2 pl-6 leading-7">
+                <li>Make a long random secret and set it as <code>FOLIO_CRON_SECRET</code> on your server.</li>
+                <li>In your GitHub repository open <strong>Settings, then Secrets and variables, then Actions</strong>. Add a <strong>variable</strong> named <code>FOLIO_APP_URL</code> with your site address, and a <strong>secret</strong> named <code>FOLIO_CRON_SECRET</code> with the same value as on the server.</li>
+                <li>Open <strong>Actions, then Folio reminders, then Run workflow</strong>. A green run means the endpoint answered.</li>
+              </ol>
+              <p className="leading-8">Until both values exist the workflow does nothing and does not fail. GitHub may start a scheduled run a few minutes late, which is fine for reminders. The workflow sends the secret in an <code>x-folio-cron-secret</code> header. Folio also accepts <code>Authorization: Bearer ...</code>, so any scheduler can call it:</p>
+              <CodeBlock language="shell · any scheduler" code={`curl -fsS -X POST "https://YOUR-HOST/api/notifications/process" \\
+  -H "x-folio-cron-secret: $FOLIO_CRON_SECRET"`}/>
+              <Callout kind="Tip" title="On a Vercel Pro plan">
+                You can use Vercel Cron instead. It sends <code>GET</code> with <code>Authorization: Bearer ...</code>, and Folio accepts that: set the Vercel variable <code>CRON_SECRET</code> to the same value as <code>FOLIO_CRON_SECRET</code>, and follow Vercel’s current documentation for where the <code>crons</code> entry goes when <code>services</code> is used.
+              </Callout>
+
+              <SectionTitle id="self-hosting">Run it on your own server</SectionTitle>
+              <p className="leading-8">You need Node.js 22 and a PostgreSQL database. The website builds as a standalone server, which Next.js cannot start with <code>next start</code>, so Folio provides its own launcher.</p>
+              <CodeBlock language="shell" code={`git clone https://github.com/PratikPrasad1813/FOLIO.git
+cd FOLIO
+cp .env.example .env.local  # fill in DATABASE_URL, FOLIO_ENCRYPTION_KEY, APP_URL
+                            # (on a server you can set them as real environment variables instead)
+npm ci
+npm run db:init             # creates or updates the tables; safe to run again
+npm run build
+npm start                   # serves on PORT (default 3000), listening on 0.0.0.0`}/>
+              <p className="leading-8"><code>npm start</code> checks that the build exists, copies <code>public/</code> and <code>.next/static</code> next to the standalone server (Next.js does not do this itself), starts it, and passes shutdown signals through so rolling deploys stop cleanly. Put it behind an HTTPS reverse proxy, set <code>APP_URL</code> to the public address so redirects never use the server’s internal one, and schedule the reminder call from a normal cron job.</p>
+
+              <SectionTitle id="releases">Versions &amp; releases</SectionTitle>
+              <ul className="mt-3 list-disc space-y-2 pl-6 leading-8">
+                <li><strong>Numbering.</strong> Folio versions read <code>V&lt;major&gt;.&lt;minor&gt;</code>. Every release raises the minor number (V2.0, V2.1, V2.2 and so on) and a major release moves to the next whole number. A version number is never reused. Installers use the three-part form, so V2.0 ships as <code>2.0.0</code>.</li>
+                <li><strong>Where the version is written.</strong> <code>package.json</code>, <code>src-tauri/tauri.conf.json</code>, <code>src-tauri/Cargo.toml</code> and <code>src/lib/desktop-downloads.ts</code>. The installer file names on the Download page come from the last one. <code>npm run check:desktop</code> fails if they disagree.</li>
+                <li><strong>Changelog.</strong> Every release has an entry in <code>CHANGELOG.md</code> describing what was fixed, changed and added in plain language.</li>
+                <li><strong>Publishing the desktop app.</strong> Push a tag such as <code>v2.0.0</code>. The release workflow verifies the code, builds the Windows, macOS and Linux installers and attaches them, with checksums, to a GitHub release. The website deploys separately from the main branch.</li>
+              </ul>
+
+              <SectionTitle id="dev-checks">Local development &amp; checks</SectionTitle>
+              <CodeBlock language="shell" code={`npm run dev               # http://localhost:3000
+npm run lint              # code style and React rules
+npm run typecheck         # TypeScript, no output files
+npm run build             # production build of the website
+npm run build:desktop     # static export for the desktop app
+npm run check:desktop     # desktop window settings and matching versions
+npm run test:desktop-sync # local SQLite and offline search tests
+npm run db:check          # can Folio reach the database? prints the cause if not
+npm run db:verify         # read-only: do the live tables match the code?`}/>
+              <p className="leading-8">The release workflow also runs the unit tests with <code>npx tsx --test</code> over the files named <code>*.test.ts</code> in <code>src/lib</code>. The scripts <code>test:auth</code> (sign-in, sessions, OAuth, CSRF), <code>test:account-deletion</code>, <code>test:email-flag</code> and <code>test:ai-tasks</code>, and <code>node scripts/test-vip-experience.mjs</code> (email templates and welcome journey) create disposable users in a real database. Run them only against a dedicated local test database, never your live one:</p>
+              <CodeBlock language="shell" code={`FOLIO_SCREENSHOT_MODE=local \\
+SCREENSHOT_DATABASE_URL='postgresql://USER:PASSWORD@127.0.0.1:5432/folio_screenshots' \\
+npm run test:auth`}/>
+
+              <SectionTitle id="screenshots">Product screenshots</SectionTitle>
+              <p className="leading-8">The pictures on the landing page come from the real app. <code>npm run screenshots</code> starts a private local server, creates a made-up user in a dedicated local PostgreSQL database called <code>folio_screenshots</code>, captures twenty 1440 by 1000 images into <code>public/screenshots/</code> (a light and a dark set) and then deletes the made-up user. It refuses to run against a remote or production database, and nothing runs during a normal build.</p>
+              <CodeBlock language="shell" code={`# one-time: npx playwright install chromium, then createdb folio_screenshots
+FOLIO_SCREENSHOT_MODE=local \\
+SCREENSHOT_DATABASE_URL='postgresql://USER:PASSWORD@127.0.0.1:5432/folio_screenshots' \\
+FOLIO_SCREENSHOT_THEME=light \\
+npm run screenshots
+# use FOLIO_SCREENSHOT_THEME=dark for the dark set
+
+# Optional
+#   FOLIO_SCREENSHOT_ONLY="folio-ai,dashboard"   capture only these screens
+#   FOLIO_SCREENSHOT_SERVER=production           capture from a production build (run npm run build first)`}/>
+              <p className="leading-8">The demo workspace is a fictional Mumbai design studio, and Folio AI is shown with a made-up, saved key, so no real account, calendar or AI key is ever used. The images are only published after every capture and the cleanup have succeeded; if a run fails, the existing images stay.</p>
+
+              <SectionTitle id="contributing">Contributing &amp; licence</SectionTitle>
+              <p className="leading-8">Folio is free and open source under the <strong>Apache License 2.0</strong> (<code>LICENSE.txt</code> and <code>NOTICE</code>). The Instrument Serif and DM Sans fonts keep their own SIL Open Font License, and npm and Cargo packages keep their authors’ licences. Pull requests are welcome.</p>
+              <ul className="mt-3 list-disc space-y-2 pl-6 leading-8">
+                <li>Fork the repository, make a branch, and keep each pull request about one thing.</li>
+                <li>Run <code>npm run lint</code>, <code>npm run typecheck</code> and <code>npm run build</code> before opening it. Code must pass all three with no warnings.</li>
+                <li>Write every error a person can see in plain English, say what to do next, and never show a raw code, stack trace or secret.</li>
+                <li>Never commit a real key, token or password. Use placeholders in examples.</li>
+                <li>If you change behaviour, update the matching chapter of these docs and add a line to <code>CHANGELOG.md</code>.</li>
+                <li>For a security problem, please do not post details or credentials in a public issue. Open a private security advisory on the GitHub repository (Security tab, then Report a vulnerability) or contact the maintainer directly.</li>
+              </ul>
+
+              <SectionTitle id="troubleshooting">Plain-English fixes</SectionTitle>
+              <div className="my-6 overflow-x-auto rounded-xl border border-slate-800">
+                <table className="w-full min-w-[560px] text-left text-sm">
+                  <thead className="bg-slate-900 text-xs uppercase tracking-wide text-slate-400"><tr><th className="p-3">What you see</th><th className="p-3">What it means and what to do</th></tr></thead>
+                  <tbody className="divide-y divide-slate-800">
+                    {[
+                      ["“Database is unavailable”, or sign-in shows a database notice", "Folio cannot reach PostgreSQL. Check DATABASE_URL and that the database accepts connections from your host. Run npm run db:check for the exact reason."],
+                      ["“Error 400: redirect_uri_mismatch” from Google or GitHub", "The address you are using is not registered with the provider. Add the exact callback address from the Vercel section above, set APP_URL and NEXT_PUBLIC_APP_URL, and redeploy."],
+                      ["Google says “hasn’t verified this app”", "Folio is independent and has not completed Google’s review yet. Click Advanced, then Go to the app, then Continue. See the Google Calendar chapter."],
+                      ["Vercel: “Module not found: Can’t resolve '@/lib/desktop/...'”", "The upload is missing site code. Every line of .vercelignore must start with a slash, for example /desktop/. Run node scripts/check-vercelignore.mjs to see what is hidden."],
+                      ["Vercel deployment fails with a cron error", "A crons entry in vercel.json runs more often than once a day, which the free plan refuses. Remove it and use the GitHub reminders workflow."],
+                      ["Saved AI keys stop working after a move", "FOLIO_ENCRYPTION_KEY is different from the one that locked them. Put the old value back, or ask people to save their keys again."],
+                      ["Reminders never arrive", "Check that FOLIO_APP_URL (variable) and FOLIO_CRON_SECRET (secret) exist in GitHub, that the secret matches the server, and that the Folio reminders workflow shows a green run. Settings, then Notifications, shows when it last ran."],
+                      ["The desktop app does not take over after signing in with Google", "Switch to the app window; it checks every two seconds. If your browser asked to open Folio, choose Open. The sign-in page has an Open Folio Desktop button and a link to download the app."],
+                      ["Windows says “Windows protected your PC”", "The installer is not code-signed yet. Choose More info, then Run anyway only if you downloaded it from the official GitHub release, and compare its SHA-256 with the checksum file there."],
+                      ["The Kanban board will not let me drag a card in the desktop app", "Update to V2.0 or later, which turns off Tauri’s file-drop handler. Until then, focus the card and press Shift with the left or right arrow, or use Move to in the card’s menu."],
+                    ].map(([problem, fix]) => <tr key={problem}><th className="p-3 align-top text-left text-sm font-semibold text-slate-200">{problem}</th><td className="p-3 leading-6 text-slate-400">{fix}</td></tr>)}
+                  </tbody>
+                </table>
+              </div>
             </section>
             )}
           </article>

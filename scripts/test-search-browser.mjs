@@ -11,7 +11,7 @@ import { sql } from "drizzle-orm";
 // Run with: npx --yes --package=@playwright/test -c 'node scripts/test-search-browser.mjs'
 // Resolve the temporary npx install without adding Playwright to Folio's runtime dependencies.
 const modulePath = (process.env.PATH || "").split(delimiter).map(bin => resolve(bin, "..", "playwright", "index.mjs")).find(existsSync);
-if (!modulePath) throw new Error("Run this script through npx --package=@playwright/test (see SEARCH_AND_FILTERS.md).");
+if (!modulePath) throw new Error("Run this script through npx --package=@playwright/test (see the Docs chapter “Local development & checks”).");
 const { chromium } = await import(pathToFileURL(modulePath).href);
 const BASE = (process.env.TEST_BASE_URL || "http://localhost:3000").replace(/\/$/, "");
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });

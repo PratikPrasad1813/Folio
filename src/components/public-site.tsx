@@ -32,13 +32,13 @@ import {
   X,
 } from "lucide-react";
 import { Logo } from "@/components/ui";
-import { ThemeToggle } from "@/components/theme-toggle";
+import { ThemeToggle, applyTheme, THEME_STORAGE_KEY } from "@/components/theme-toggle";
 import { GithubMark } from "@/components/auth-screen";
 import { EMAIL_FEATURES_ENABLED } from "@/lib/feature-flags";
 
 export const GITHUB_REPO_URL = "https://github.com/PratikPrasad1813/Folio";
-// Documentation lives on the Third-Commit branch of the repository (the repo has no "main" branch).
-const GITHUB_DOCS_BASE = `${GITHUB_REPO_URL}/blob/Third-Commit`;
+// The changelog is the one markdown file the repository keeps; the guides live in the in-app docs (/docs).
+const CHANGELOG_URL = `${GITHUB_REPO_URL}/blob/main/CHANGELOG.md`;
 
 export const PUBLIC_NAV = [
   ["Product", "product"],
@@ -276,16 +276,13 @@ export function PublicFooter() {
           <div>
             <span>DOCUMENTATION</span>
             <a href={`${GITHUB_REPO_URL}#readme`} target="_blank" rel="noopener noreferrer">
-              README &amp; Architecture
+              README &amp; Overview
             </a>
-            <a href={`${GITHUB_DOCS_BASE}/DATABASE_SETUP.md`} target="_blank" rel="noopener noreferrer">
-              Database Setup
-            </a>
-            <a href={`${GITHUB_DOCS_BASE}/AUTHENTICATION.md`} target="_blank" rel="noopener noreferrer">
-              Auth &amp; Deletion Guide
-            </a>
-            <a href={`${GITHUB_DOCS_BASE}/SCREENSHOTS.md`} target="_blank" rel="noopener noreferrer">
-              Automated Screenshots
+            <Link href="/docs/operations">Hosting &amp; Releases</Link>
+            <Link href="/docs/database">Setup &amp; Database</Link>
+            <Link href="/docs/security">Sign-in &amp; Account Deletion</Link>
+            <a href={CHANGELOG_URL} target="_blank" rel="noopener noreferrer">
+              Changelog
             </a>
           </div>
           <div>
@@ -600,16 +597,13 @@ function LandingFooter() {
             <div>
               <span>DOCUMENTATION</span>
               <a href={`${GITHUB_REPO_URL}#readme`} target="_blank" rel="noopener noreferrer">
-                README &amp; Architecture
+                README &amp; Overview
               </a>
-              <a href={`${GITHUB_DOCS_BASE}/DATABASE_SETUP.md`} target="_blank" rel="noopener noreferrer">
-                Database Setup
-              </a>
-              <a href={`${GITHUB_DOCS_BASE}/AUTHENTICATION.md`} target="_blank" rel="noopener noreferrer">
-                Auth &amp; Deletion Guide
-              </a>
-              <a href={`${GITHUB_DOCS_BASE}/SCREENSHOTS.md`} target="_blank" rel="noopener noreferrer">
-                Automated Screenshots
+              <Link href="/docs/operations">Hosting &amp; Releases</Link>
+              <Link href="/docs/database">Setup &amp; Database</Link>
+              <Link href="/docs/security">Sign-in &amp; Account Deletion</Link>
+              <a href={CHANGELOG_URL} target="_blank" rel="noopener noreferrer">
+                Changelog
               </a>
             </div>
             <div>
@@ -887,6 +881,7 @@ export function ProductShowcase({ theme = "light" }: { theme?: LandingTheme }) {
         <ProductImage
           key={`${theme}-${screen.name}`}
           name={themedName}
+          eager
           fallbackName={lightName !== themedName ? lightName : undefined}
           alt={`Actual Folio ${screen.label} interface using a dedicated example workspace`}
         />
@@ -963,11 +958,11 @@ const FAQ = [
   ],
   [
     "Can I export my workspace data?",
-    "Yes. At any time in Settings → Account, you can download a complete, readable JSON export of your projects, milestones, tasks, subtasks, ideas, and activity logs. Your data belongs entirely to you.",
+    "Not as a one-click download yet. Your data is still yours: if you self-host Folio it lives in your own PostgreSQL database, which any standard database tool can export, and the desktop app keeps a copy of your workspace in a local file on your computer. You can also delete your account and all of its data at any time in Settings → Account.",
   ],
   [
     "How do I self-host Folio or contribute?",
-    "Folio can be deployed to any Node.js environment or platform like Netlify or Vercel connected to a PostgreSQL database (such as Neon PostgreSQL). The repository is publicly hosted on GitHub at https://github.com/PratikPrasad1813/Folio.",
+    "Folio runs on any Node.js host, such as Vercel or your own server, with a PostgreSQL database such as Neon. The code is free and open source under the Apache 2.0 licence at https://github.com/PratikPrasad1813/FOLIO, and the Docs have a step-by-step hosting chapter. Pull requests are welcome.",
   ],
   [
     "Can I use Folio on mobile devices?",
@@ -987,28 +982,28 @@ export function LandingPage() {
   const [dismissedNotice, setDismissedNotice] = useState(false);
   const deletedNotice = arrivedAfterDeletion && !dismissedNotice;
 
-  // Landing theme: warm paper by default, Linear-dark on request. The visitor's
-  // system preference seeds the first visit; an explicit choice is persisted.
+  // Landing theme: warm paper by default, Linear-dark on request. The choice is shared with the rest of
+  // Folio (the same saved setting and the page theme), so Sign in, Sign up and the docs open in the same
+  // look. Older visits saved a landing-only choice; it is still read once so nobody loses their pick.
   const [landingTheme, setLandingTheme] = useState<LandingTheme>("light");
   const useIso = typeof window === "undefined" ? useEffect : useLayoutEffect;
   useIso(() => {
-    const saved = window.localStorage.getItem(LANDING_THEME_KEY);
-    if (saved === "dark" || saved === "light") {
-      setLandingTheme(saved);
-    } else if (window.matchMedia("(prefers-color-scheme: dark)").matches) {
-      setLandingTheme("dark");
+    let chosen: LandingTheme | null = null;
+    try {
+      const shared = window.localStorage.getItem(THEME_STORAGE_KEY);
+      const legacy = window.localStorage.getItem(LANDING_THEME_KEY);
+      if (shared === "dark" || shared === "light") chosen = shared;
+      else if (legacy === "dark" || legacy === "light") { chosen = legacy; applyTheme(legacy, false); }
+    } catch {
+      /* private mode — fall back to the page theme below */
     }
+    if (!chosen) chosen = document.documentElement.dataset.theme === "dark" ? "dark" : "light";
+    setLandingTheme(chosen);
   }, []);
   const toggleLandingTheme = () => {
-    setLandingTheme((current) => {
-      const next = current === "dark" ? "light" : "dark";
-      try {
-        window.localStorage.setItem(LANDING_THEME_KEY, next);
-      } catch {
-        /* private mode — the toggle still works for this visit */
-      }
-      return next;
-    });
+    const next: LandingTheme = landingTheme === "dark" ? "light" : "dark";
+    setLandingTheme(next);
+    applyTheme(next, false);
   };
 
   return (
@@ -1666,11 +1661,11 @@ export function LandingPage() {
               </h2>
               <p>A clearer head. A calmer day. A workspace that&rsquo;s truly yours.</p>
               <div className="fl-final-ctas">
-                <Link href="/signup" className="fl-btn is-hero" style={{ background: "#02093a", color: "#fff" }}>
+                <Link href="/signup" className="fl-btn is-hero is-final-primary">
                   Create your free workspace
                   <ArrowUpRight size={16} />
                 </Link>
-                <a href={GITHUB_REPO_URL} target="_blank" rel="noopener noreferrer" className="fl-btn is-hero" style={{ background: "rgba(255,255,255,.72)" }}>
+                <a href={GITHUB_REPO_URL} target="_blank" rel="noopener noreferrer" className="fl-btn is-hero is-final-secondary">
                   Star on GitHub
                   <ArrowUpRight size={16} />
                 </a>

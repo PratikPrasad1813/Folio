@@ -303,6 +303,7 @@
 .fl-stage-bar { display: flex; align-items: center; gap: 10px; height: 42px; padding: 0 14px; border-bottom: 1px solid var(--fl-line); background: #fbfaf9; }
 .fl-stage-bar > span:nth-child(2) { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: var(--fl-ink-40); }
 .fl-stage-badge { margin-left: auto; }
+.fl-stage .lp-product-image { background: var(--fl-canvas); }
 .fl-stage .lp-product-image img { width: 100%; height: auto; }
 .fl-stage .lp-image-fallback { border-radius: 0; box-shadow: none; }
 .fl-showcase-caption {
@@ -390,10 +391,10 @@
 .fl-cal-event + .fl-cal-event { border-top: 1px solid rgba(0,0,0,.05); }
 .fl-cal-date {
   display: flex; flex-direction: column; align-items: center; justify-content: center;
-  width: 34px; height: 36px; border-radius: 8px; flex-shrink: 0; background: var(--fl-sky-tint); color: #1c6fb5;
+  width: 46px; height: 36px; border-radius: 8px; flex-shrink: 0; background: var(--fl-sky-tint); color: #1c6fb5;
 }
 .fl-cal-date b { font-size: 13px; font-weight: 700; line-height: 1; }
-.fl-cal-date small { font-size: 8.5px; font-weight: 600; letter-spacing: .08em; margin-top: 2px; }
+.fl-cal-date small { font-size: 8.5px; font-weight: 600; letter-spacing: .05em; margin-top: 2px; white-space: nowrap; }
 .fl-cal-date.is-festival { background: var(--fl-marigold-soft); color: #a86a00; }
 .fl-cal-event span b { font-weight: 600; color: var(--fl-ink); display: block; font-size: 12.5px; }
 .fl-cal-event span small { font-size: 10.5px; color: var(--fl-ink-40); }
@@ -495,13 +496,20 @@
   background: var(--fl-marigold); border-radius: var(--fl-radius-card);
   padding: 64px 40px; text-align: center; position: relative; overflow: hidden;
 }
-.fl-final-panel .fl-h2 { color: var(--fl-ink); }
-.fl-final-panel > p { margin: 12px auto 0; max-width: 520px; font-size: 17px; line-height: 1.55; color: rgba(0,0,0,.75); }
-.fl-final-panel .fl-h2 em { color: var(--fl-ink); }
+/* The panel stays amber in the dark theme, so its text uses its own dark ink instead of the theme ink. */
+.fl-final-panel { --fl-panel-ink: #1d1706; color: var(--fl-panel-ink); }
+.fl-final-panel .fl-h2, .fl-final-panel .fl-h2 em { color: var(--fl-panel-ink); }
+.fl-final-panel .fl-eyebrow { color: rgba(29,23,6,.8); }
+.fl-final-panel .fl-eyebrow::before { background: var(--fl-panel-ink); }
+.fl-final-panel > p { margin: 12px auto 0; max-width: 520px; font-size: 17px; line-height: 1.55; color: rgba(29,23,6,.82); }
+.folio-landing .fl-final-panel .fl-btn.is-final-primary { background: #02093a; color: #fff; border-color: transparent; }
+.folio-landing .fl-final-panel .fl-btn.is-final-primary:hover { background: #0b1666; }
+.folio-landing .fl-final-panel .fl-btn.is-final-secondary { background: rgba(255,255,255,.8); color: var(--fl-panel-ink); border-color: rgba(29,23,6,.12); }
+.folio-landing .fl-final-panel .fl-btn.is-final-secondary:hover { background: #fff; }
 .fl-final-ctas { display: flex; justify-content: center; gap: 12px; margin-top: 28px; flex-wrap: wrap; }
 .fl-final-spark { position: absolute; font-size: 120px; line-height: 1; color: rgba(255,255,255,.28); top: -18px; left: 26px; font-family: "Folio Sans", sans-serif; }
-.fl-final-note { margin-top: 18px; font-size: 13px; color: rgba(0,0,0,.6); }
-.fl-final-note a { font-weight: 600; color: rgba(0,0,0,.8); text-decoration: underline; text-underline-offset: 2px; }
+.fl-final-note { margin-top: 18px; font-size: 13px; color: rgba(29,23,6,.74); }
+.fl-final-note a { font-weight: 600; color: var(--fl-panel-ink); text-decoration: underline; text-underline-offset: 2px; }
 
 /* ---------- Footer ---------- */
 .fl-footer { border-top: 1px solid var(--fl-line); background: #fff; padding: 64px 0 0; margin-top: 16px; }
@@ -539,8 +547,9 @@
 .fl-flow-card { background: #fff; border: 1px solid var(--fl-line); border-radius: var(--fl-radius-card); padding: 16px; }
 .fl-flow-card h3 { margin: 12px 0 6px; font-size: 16px; font-weight: 600; letter-spacing: -0.01em; color: var(--fl-ink); }
 .fl-flow-card p { margin: 0; font-size: 13.5px; line-height: 1.55; color: var(--fl-body); }
-.fl-flow-media img { width: 100%; height: 190px; object-fit: cover; object-position: top; border-radius: 8px; border: 1px solid var(--fl-line); }
-.fl-flow-media .lp-image-fallback { height: 190px; border-radius: 8px; }
+.fl-flow-media.lp-product-image { aspect-ratio: 16 / 10; border-radius: 8px; border: 1px solid var(--fl-line); }
+.fl-flow-media img { display: block; width: 100%; height: 100%; aspect-ratio: auto; object-fit: cover; object-position: top; border: 0; border-radius: 0; }
+.fl-flow-media .lp-image-fallback { height: 100%; min-height: 0; aspect-ratio: auto; border-radius: 0; }
 
 /* Chat head chip alignment */
 .fl-chat-head .fl-chip { margin-left: auto; }
@@ -682,7 +691,7 @@
 /* hero video (Notion-style product loop) */
 .fl-hero-video {
   display: block; width: 100%; border-radius: 10px;
-  background: var(--fl-canvas); object-fit: cover; aspect-ratio: 16 / 10;
+  background: var(--fl-canvas); object-fit: cover; object-position: top; aspect-ratio: 1440 / 1000;
 }
 .fl-hero-video.is-loading { min-height: 220px; }
 .fl-video-fallback-note {

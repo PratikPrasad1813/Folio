@@ -39,10 +39,28 @@ const SEARCH_TERMS: Record<string, string> = {
   "sync-resilience": "Google API rate limit 429 410 expired refresh token offline retry backoff",
   "ambient-ai": "Folio AI context tasks calendar projects privacy model actions consent",
   "prompt-design": "prompt template task decomposition estimation uncertainty JSON output",
-  "byok-api": "BYOK bring your own key AI provider API key hosted inference streaming token daily quota billing privacy",
-  "tauri-architecture": "Tauri Rust WebView2 WKWebView WebKitGTK desktop app shell",
-  "tauri-config": "tauri.conf.json security CSP window icon bundle protocol",
-  "desktop-packaging": "Windows exe msi macOS dmg universal Linux deb AppImage signing notarization",
+  "byok-api": "BYOK bring your own key AI provider API key hosted inference streaming Anthropic OpenAI OpenRouter Google billing privacy",
+  "ai-keys": "API key encrypted AES-256-GCM FOLIO_ENCRYPTION_KEY vault rotate remove last four characters",
+  "ai-planning": "Folio AI project manager plan approve milestones tasks questions workspace snapshot",
+  "ai-reliability": "Folio AI slow reply retry test connection provider error timeout stuck",
+  "tauri-architecture": "Tauri Rust WebView2 WKWebView WebKitGTK desktop app local-first SQLite offline static export fetch bridge Kanban drag drop dragDropEnabled",
+  "desktop-signin": "desktop sign in Google GitHub browser folio deep link poll handoff code exchange token open Folio Desktop",
+  "desktop-sync": "offline sync outbox queue push pull last write wins tombstone SQLite background 60 seconds account switch",
+  "tauri-config": "tauri.conf.json security CSP window icon bundle protocol dragDropEnabled",
+  "desktop-packaging": "Windows exe msi macOS dmg universal Linux deb AppImage release workflow tag checksum SmartScreen signing notarization",
+  "db-troubleshooting": "db:check password authentication failed ECONNREFUSED relation does not exist Neon connection string error",
+  "account-deletion": "delete account danger zone erase data privacy transaction cascade confirm password",
+  "email-features": "email verification password recovery SMTP Resend NEXT_PUBLIC_EMAIL_FEATURES_ENABLED flag",
+  "search-filters": "global search Ctrl K command palette filters saved filters recent searches sort pagination full-text",
+  reminders: "reminders notifications quiet hours timezone overdue due soon catch up duplicates bell",
+  "vercel-deploy": "Vercel deploy vercel.json Neon environment variables APP_URL OAuth callback health check services",
+  "reminders-cron": "cron GitHub Actions reminders workflow FOLIO_APP_URL FOLIO_CRON_SECRET CRON_SECRET Vercel Hobby schedule every 10 minutes",
+  "self-hosting": "self host npm start standalone Node 22 PostgreSQL reverse proxy PORT db:init build",
+  releases: "version number V2 changelog release tag semver installer GitHub release check:desktop never reuse",
+  "dev-checks": "npm run dev lint typecheck build tests test:desktop-sync db:verify local development",
+  screenshots: "Playwright screenshots folio_screenshots FOLIO_SCREENSHOT_MODE landing page images demo workspace",
+  contributing: "contribute pull request fork Apache 2.0 licence NOTICE OFL fonts security report",
+  troubleshooting: "fix error redirect_uri_mismatch Module not found cron error SmartScreen reminders never arrive plain English",
 };
 
 export function DocsExperience({
@@ -228,7 +246,7 @@ export function DocsExperience({
 
       <div className="docs-layout">
         <aside className="docs-sidebar docs-sidebar-left">
-          <div className="docs-sidebar-heading"><span>GUIDE</span><span>7 CHAPTERS</span></div>
+          <div className="docs-sidebar-heading"><span>GUIDE</span><span>{chapters.length} CHAPTERS</span></div>
           <nav aria-label="Documentation chapters" className="docs-chapter-nav">
             {chapters.map((chapter, index) => {
               const isActive = activeId === chapter.id || chapter.sections.some(([id]) => id === activeId);
