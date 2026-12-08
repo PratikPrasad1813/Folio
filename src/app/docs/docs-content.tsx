@@ -77,6 +77,7 @@ export const chapters = [
       ["tauri-config", "Configuration reference"],
       ["desktop-packaging", "Build, signing, release"],
       ["desktop-uninstall", "Installing & uninstalling"],
+      ["desktop-stuck", "Will not open or uninstall"],
     ],
   },
   {
@@ -519,7 +520,30 @@ const tauriConfig = `{
 }`;
 
 const rustDeepLink = `#[cfg(desktop)]
+use std::time::Duration;
+#[cfg(desktop)]
 use tauri::{Emitter, Manager};
+
+// Seconds Folio is given to shut down cleanly after its window closes.
+#[cfg(desktop)]
+const SHUTDOWN_GRACE_SECONDS: u64 = 6;
+
+// Brings the window to the front, or opens a fresh one if none exists.
+#[cfg(desktop)]
+fn bring_up_main_window(app: &tauri::AppHandle) -> bool { /* ... */ }
+
+// Ends the program shortly after the main window is gone.
+#[cfg(desktop)]
+fn start_exit_watchdog(app: tauri::AppHandle) {
+  let _ = std::thread::Builder::new()
+    .name("folio-exit-watchdog".into())
+    .spawn(move || {
+      std::thread::sleep(Duration::from_secs(SHUTDOWN_GRACE_SECONDS));
+      if app.get_webview_window("main").is_none() {
+        std::process::exit(0);
+      }
+    });
+}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -528,16 +552,27 @@ pub fn run() {
   {
     builder = builder.plugin(tauri_plugin_single_instance::init(
       |app, args, _cwd| {
-        if let Some(window) = app.get_webview_window("main") {
-          let _ = window.show();
-          let _ = window.unminimize();
-          let _ = window.set_focus();
-          if let Some(url) = args.iter().find(|arg| arg.starts_with("folio://")) {
-            let _ = app.emit("deep-link://new-url", vec![url.clone()]);
-          }
-        }
+        // Work happens on its own thread so the window system is never blocked.
+        let app = app.clone();
+        let deep_link = args.into_iter().find(|arg| arg.starts_with("folio://"));
+        let _ = std::thread::Builder::new()
+          .name("folio-second-launch".into())
+          .spawn(move || {
+            let created = bring_up_main_window(&app);
+            if let Some(url) = deep_link {
+              if created { std::thread::sleep(Duration::from_secs(3)); }
+              let _ = app.emit("deep-link://new-url", vec![url]);
+            }
+          });
       },
     ));
+    builder = builder.on_window_event(|window, event| {
+      if let tauri::WindowEvent::Destroyed = event {
+        if window.label() == "main" {
+          start_exit_watchdog(window.app_handle().clone());
+        }
+      }
+    });
   }
   builder
     .plugin(tauri_plugin_deep_link::init())
@@ -860,6 +895,7 @@ npx drizzle-kit push`}/>
               <SectionTitle id="desktop-auth">Desktop deep link: browser to one-time session handoff</SectionTitle>
               <p className="leading-8">Email and password sign-in happens inside the desktop app against <code>/api/auth/desktop/login</code> and <code>/register</code>; no browser cookie is created. Google and GitHub cannot run inside an embedded window, so the app builds the provider address with <code>desktop=1</code> and a random flow id and opens it in the user’s system browser with <code>openUrl</code> from <code>@tauri-apps/plugin-opener</code>. After the provider confirms the person, the callback creates a random 256-bit hex code, stores only its hash with a <strong>five-minute</strong> expiry, and redirects the browser to <code>/desktop-auth?code=...</code>. That page opens <code>folio://auth?code=...</code>, and Tauri’s deep-link plugin delivers the URL to the app. The app also polls <code>/api/auth/desktop/poll</code> with its flow id, so a blocked link does not stop the sign-in. Either way the app posts the code to <code>/api/auth/desktop/exchange</code>, which deletes the matching unexpired row and mints a 90-day desktop token in one step, so a stolen or replayed code cannot be used a second time. The single-instance plugin focuses the running window and forwards a second-launch URL instead of opening a competing copy. The full walk-through, including what the browser page shows, is in chapter 7.</p>
               <CodeBlock language="rust · src-tauri/src/lib.rs" code={rustDeepLink}/>
+              <p className="leading-8">Two details in this file keep the app dependable. A second launch (for example a <code>folio://</code> link or a taskbar click) always ends with a visible window: <code>bring_up_main_window</code> reuses the existing one or opens a new one. And once the main window is gone, <code>start_exit_watchdog</code> ends the program after six seconds, because the SQL plugin closes the local database on exit and that wait can last forever on a computer with real-time antivirus scanning. Without it an invisible process stays alive and makes the taskbar icon, Alt + Tab and the uninstaller misbehave. <code>npm run check:desktop</code> fails if either piece is removed.</p>
               <CodeBlock language="typescript · deep-link listener excerpt" code={desktopListener}/>
               <p className="leading-8">The listener accepts only <code>folio://auth</code> with a 64-character lowercase hex code before contacting the exchange endpoint, which validates the request JSON, hashes the code, checks expiry, and consumes the handoff in one SQL delete-returning operation. The destination it returns is chosen on the server from an allowlisted set of workspace paths; never navigate to a raw user-provided URL. The <code>/desktop-auth</code> page is marked <code>noindex</code> and sends no referrer, because its address can hold a one-time code.</p>
               <Callout kind="Note" title="The protocol is an input boundary">
@@ -1224,7 +1260,19 @@ Linux     folio_V_amd64.deb         Folio_V_amd64.AppImage
               <Callout kind="Tip" title="Works with McAfee, Norton and Windows Security">
                 Before it replaces or removes files, the installer closes Folio in three independent ways: a normal window close, then a search for any process running from Folio’s install folder (including its web view helpers), then Windows’ own <code>taskkill</code>. This does not depend on any antivirus product. If something still refuses to close, a plain-English window explains how to close Folio by hand and offers <strong>Retry</strong> instead of failing.
               </Callout>
-              <p className="leading-8"><strong>Stuck on an old build?</strong> Versions before 1.2 installed the program as <code>app.exe</code> and could stop with “Folio is currently running… unable to kill Folio”. Close it by hand (Ctrl + Shift + Esc, then End task for Folio or <code>app.exe</code> and any “Microsoft Edge WebView2” entries for Folio), then install the new version over it. From 1.2 the program is <code>folio.exe</code> and the installer handles this itself.</p>
+              <SectionTitle id="desktop-stuck">If Folio will not open or will not uninstall</SectionTitle>
+              <p className="leading-8">Before V2.1, closing the window could leave an invisible Folio process running. While it was alive, clicking Folio on the taskbar, pressing Alt + Tab and starting Folio again all did nothing (the new copy handed over to the invisible one and quit), and the uninstaller said “Folio is running… unable to close Folio”. The cause is the local database: when Folio exits it closes the database first, and on some computers, usually with real-time antivirus scanning such as McAfee, that step can wait forever. <strong>From V2.1 Folio ends itself six seconds after its window closes</strong>, and starting Folio again always opens a window, even if an earlier copy was still shutting down. Nothing is lost, because every change is saved to the local database as it happens.</p>
+              <p className="mt-3 leading-8"><strong>If it is already stuck (an older version, or a copy that started before you updated):</strong></p>
+              <ol className="mt-2 list-decimal space-y-2 pl-6 leading-8">
+                <li>Press <code>Ctrl + Shift + Esc</code> to open Task Manager, click <strong>More details</strong>, then open the <strong>Details</strong> tab.</li>
+                <li>Right-click every <code>folio.exe</code> (or <code>app.exe</code> from a very old build) and choose <strong>End process tree</strong>. Also end any “Microsoft Edge WebView2” entry that belongs to Folio.</li>
+                <li>Prefer a command? Open Command Prompt and run <code>taskkill /F /T /IM folio.exe</code> (and <code>taskkill /F /T /IM app.exe</code> if you installed a version before 1.2).</li>
+                <li>Now uninstall, or install the newest version over the top. The V2.1 installer closes Folio by itself, and from then on the problem does not come back.</li>
+              </ol>
+              <Callout kind="Tip" title="Using McAfee?">
+                If a scan keeps slowing Folio down or blocking the installer, add these three folders to McAfee’s real-time scan exclusions: <code>%LOCALAPPDATA%\Folio</code> (the program), <code>%APPDATA%\com.folio.workspace</code> (your local database) and <code>%LOCALAPPDATA%\com.folio.workspace</code> (the web view profile). They only hold Folio’s own files. This is optional with V2.1 and newer, because Folio no longer waits on the scan when it closes.
+              </Callout>
+              <p className="leading-8"><strong>Stuck on an old build?</strong> Versions before 1.2 installed the program as <code>app.exe</code> and could stop with “Folio is currently running… unable to kill Folio”. Close it by hand with the steps above, then install the new version over it. From 1.2 the program is <code>folio.exe</code> and the installer handles this itself.</p>
             </section>
             )}
 
@@ -1358,6 +1406,7 @@ npm run screenshots
                       ["The desktop app does not take over after signing in with Google", "Switch to the app window; it checks every two seconds. If your browser asked to open Folio, choose Open. The sign-in page has an Open Folio Desktop button and a link to download the app."],
                       ["Windows says “Windows protected your PC”", "The installer is not code-signed yet. Choose More info, then Run anyway only if you downloaded it from the official GitHub release, and compare its SHA-256 with the checksum file there."],
                       ["The Kanban board will not let me drag a card in the desktop app", "Update to V2.0 or later, which turns off Tauri’s file-drop handler. Until then, focus the card and press Shift with the left or right arrow, or use Move to in the card’s menu."],
+                      ["Clicking Folio on the taskbar or pressing Alt + Tab does nothing, or the uninstaller says “Folio is running… unable to close Folio”", "An invisible Folio process from an older version is still alive. Press Ctrl + Shift + Esc, open the Details tab, end every folio.exe (End process tree), then uninstall or install the newest version over it. V2.1 and newer end themselves six seconds after the window closes, so it does not come back. The steps are in chapter 7, “Will not open or uninstall”."],
                     ].map(([problem, fix]) => <tr key={problem}><th className="p-3 align-top text-left text-sm font-semibold text-slate-200">{problem}</th><td className="p-3 leading-6 text-slate-400">{fix}</td></tr>)}
                   </tbody>
                 </table>

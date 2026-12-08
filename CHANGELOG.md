@@ -3,6 +3,22 @@
 Folio versions follow `V<major>.<minor>`: every release bumps the minor number (V1.1 → V1.2 → V1.3 …) and a major release moves to the next whole number (V2).
 The version lives in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, `package.json` and `src/lib/desktop-downloads.ts` (installer file names).
 
+## V2.1 — 2026-12-08
+
+A reliability release for the Windows desktop app: Folio no longer leaves an invisible process behind, so the taskbar icon, Alt + Tab and the uninstaller work again. Installers and the website are version `2.1.0`.
+
+### Fixed
+- **Folio could stop responding to the taskbar icon and Alt + Tab, and could not be uninstalled.** When the window closed, the SQL plugin closed the local database before the program ended. On some computers (typically with real-time antivirus scanning such as McAfee) that wait never finished, so a Folio process kept running with no window. Clicking Folio again started a second copy that handed over to the invisible one and quit, so nothing appeared; Alt + Tab had no window to show; and the uninstaller said Folio was running and then stopped with "unable to close Folio". Folio now ends itself six seconds after its main window closes unless you have opened it again. Nothing is lost, because every change is committed to the local database as it happens.
+- **Starting Folio again could do nothing.** A second launch (a taskbar click, a Start menu click or a `folio://` sign-in link) used to act only if the main window still existed. It now always ends with a visible window: it reuses the existing one or opens a new one. The sign-in link is delivered to the new window as well.
+- **The second-launch handler no longer runs inside the window system's own message handler,** so it can never block it.
+
+### Changed
+- **The Desktop chapter of the docs has a new section, "Will not open or uninstall",** with the Task Manager and `taskkill` steps for a copy that is already stuck, and the three folders to exclude from McAfee's real-time scan if you want to (optional from this version on). The troubleshooting table and the Rust excerpt in the docs match the new code.
+- **`npm run check:desktop` now also checks the shutdown guard.** It fails with a plain message if the exit watchdog or the reopen-a-window logic is removed from `src-tauri/src/lib.rs`.
+
+### Notes
+- The installer closes a running Folio before it installs or uninstalls (a normal close, then a search by install folder, then `taskkill`) and shows a plain-English Retry window if something still refuses. An uninstaller that is already on your computer comes from the version you installed, so a stuck copy from an older version must be ended once by hand (Task Manager, Details tab, End process tree on `folio.exe`) or by installing V2.1 over it.
+
 ## V2.0 — 2026-12-07
 
 The first major release. Folio now has a complete set of in-app docs, a cleaner repository, a redesigned page for signing in to the desktop app, fixes across the public pages, and a fix for the Kanban board in the desktop app. Installers and the website are version `2.0.0`.

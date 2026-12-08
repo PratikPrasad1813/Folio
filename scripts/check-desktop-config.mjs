@@ -21,6 +21,19 @@ for (const win of windows) {
   }
 }
 
+// 3. The desktop program must end itself shortly after its window closes. The SQL plugin closes the
+//    local database on exit and, with some antivirus products, that wait never ends, which leaves an
+//    invisible Folio process: the taskbar icon does nothing, Alt + Tab shows nothing and the
+//    uninstaller says Folio is still running. src-tauri/src/lib.rs holds the watchdog that prevents it.
+const rust = read("src-tauri/src/lib.rs");
+for (const needle of ["start_exit_watchdog", "on_window_event", "process::exit", "from_config"]) {
+  if (!rust.includes(needle)) {
+    problems.push(
+      `src-tauri/src/lib.rs no longer contains "${needle}". Folio must end itself after its window closes and reopen a window on a second launch, otherwise a stuck background process can make the taskbar icon, Alt + Tab and the uninstaller stop working.`,
+    );
+  }
+}
+
 const versions = new Map();
 versions.set("package.json", JSON.parse(read("package.json")).version);
 versions.set("src-tauri/tauri.conf.json", tauri.version);
@@ -39,4 +52,4 @@ if (problems.length > 0) {
   for (const problem of problems) console.error(problem);
   process.exit(1);
 }
-console.log(`Desktop settings are fine: drag and drop is enabled for the web view and every version reads ${[...versions.values()][0]}.`);
+console.log(`Desktop settings are fine: cards can be dragged in the app window, the shutdown guard is in place and every version reads ${[...versions.values()][0]}.`);
