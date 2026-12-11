@@ -5,6 +5,7 @@ import { randomBytes, randomUUID, createHash, scryptSync } from "node:crypto";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import { createServer } from "node:net";
 import { chromium } from "playwright";
 import { and, eq, inArray } from "drizzle-orm";
@@ -39,7 +40,12 @@ try {
   assert.equal(actual.db, database); assert.ok(['127.0.0.1', '127.0.0.1/32', '::1', '::1/128'].includes(actual.address)); safe = true;
   await applySchema();
   const p = await port(), base = `http://127.0.0.1:${p}`;
-  server = spawn(process.execPath, ["node_modules/next/dist/bin/next", "dev", "--hostname", "127.0.0.1", "--port", String(p)], { env: { ...process.env, NODE_ENV: "development", APP_URL: base, NEXT_PUBLIC_APP_URL: base, SMTP_URL: "", SMTP_FROM: "" }, stdio: ["ignore", "pipe", "pipe"] });
+  // Prefer `next start` (production) when a build exists: next dev's
+  // live-reload can re-navigate the page again and again on some machines —
+  // it aborts in-flight image loads and detaches elements mid-assertion.
+  // Set FOLIO_TEST_SERVER=development to force the dev server (no build yet).
+  const useProduction = process.env.FOLIO_TEST_SERVER !== "development" && existsSync(resolve(".next/BUILD_ID"));
+  server = spawn(process.execPath, ["node_modules/next/dist/bin/next", useProduction ? "start" : "dev", "--hostname", "127.0.0.1", "--port", String(p)], { env: { ...process.env, NODE_ENV: useProduction ? "production" : "development", APP_URL: base, NEXT_PUBLIC_APP_URL: base, SMTP_URL: "", SMTP_FROM: "" }, stdio: ["ignore", "pipe", "pipe"] });
   for (const stream of [server.stdout, server.stderr]) stream.on("data", chunk => { serverLog = (serverLog + chunk.toString()).slice(-5000); });
   await health(base);
   browser = await chromium.launch({ headless: true });
@@ -146,15 +152,17 @@ try {
   console.log("PASS: provider-specific redirects, PKCE, mismatched state rejection and mocked verified profile exchanges.");
 
   const page = await b.newPage(); await page.goto(base, { waitUntil: "domcontentloaded" });
-  const tabNames = [["Overview", "dashboard"], ["Projects", "projects"], ["Project details", "project-details"], ["Task board", "tasks-board"], ["Task list", "tasks-list"], ["Task calendar", "tasks-calendar"], ["Calendar", "calendar"], ["Ideas", "ideas"], ["Insights", "analytics"], ["Folio AI", "folio-ai"]];
+  const tabNames = [["Overview", "dashboard"], ["Projects", "projects"], ["Project details", "project-details"], ["Task board", "tasks-board"], ["Task list", "tasks-list"], ["Task calendar", "tasks-calendar"], ["Calendar", "calendar"], ["Ideas", "ideas"], ["Insights", "analytics"], ["Folio AI", "folio-ai-light"]];
   for (const [label, name] of tabNames) {
     await page.getByRole("tab", { name: label, exact: true }).click();
-    await page.waitForFunction(expected => { const image = document.querySelector('#showcase-screen img'); return image && image.getAttribute('src') === `/screenshots/${expected}.png` && image.complete && image.naturalWidth === 1440; }, name, { timeout: 15_000 });
+    await page.waitForFunction(expected => { const image = document.querySelector('#showcase-screen img'); return image && image.getAttribute('src') === `/screenshots/${expected}.png` && image.complete && image.naturalWidth === 1440; }, name, { timeout: 15_000, polling: 100 });
   }
   const fallbackContext = await makeContext(), fallback = await fallbackContext.newPage();
   await fallback.route("**/screenshots/dashboard.png", route => route.abort());
   await fallback.goto(base, { waitUntil: "domcontentloaded" });
-  await fallback.locator(".lp-hero .lp-image-fallback").waitFor({ timeout: 15_000 });
+  // The hero is a video loop now; the graceful image fallback lives on the
+  // showcase stage's ProductImage (same component the hero used before).
+  await fallback.locator(".fl-stage .lp-image-fallback").waitFor({ timeout: 15_000 });
   await fallbackContext.close();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(base, { waitUntil: "domcontentloaded" });

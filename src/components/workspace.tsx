@@ -192,11 +192,26 @@ export default function Workspace({ children }: { children?: ReactNode }) {
   const pageTitle = view === "overview" ? `${greeting}, ${firstName}` : VIEW_NAMES[view];
 
   if (view === "ai") {
+    // Mount the panel only once the workspace (and with it the account id) is
+    // known: keying it off `data?.user.id ?? "guest"` used to remount the panel
+    // mid-session the moment data arrived, orphaning in-flight AI task
+    // callbacks (conversation state was silently lost between sends).
+    if (!data) {
+      return (
+        <div className="folio-ai-fullscreen" aria-label="Loading Folio AI" role="status">
+          <div className="dashboard-skeleton">
+            <div className="skeleton skeleton-banner" />
+            <div className="skeleton skeleton-section-heading" />
+            <div className="skeleton skeleton-section-heading" style={{ width: "60%" }} />
+          </div>
+        </div>
+      );
+    }
     return (
       <div className="folio-ai-fullscreen">
         <FolioAIPanel
-          userName={data?.user.name ?? ""}
-          key={data?.user.id ?? "guest"}
+          userName={data.user.name ?? ""}
+          key={data.user.id}
           isFullscreen
           onBackToFolio={() => navigate("overview")}
         />

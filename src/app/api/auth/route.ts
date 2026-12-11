@@ -6,6 +6,33 @@ import { allowAuthAttempt, createSession, destroySession, requireUser, hashPassw
 import { onAccountCreated } from "@/lib/account-events";
 export const dynamic = "force-dynamic";
 const DUMMY_HASH = "00000000000000000000000000000000:" + "0".repeat(128);
+/**
+ * Server-side Cloudflare Turnstile check for sign-up. Returns null when the
+ * deployment has not configured TURNSTILE_SECRET_KEY (the honeypot and the
+ * shared rate limit still apply), or an error message when the token is
+ * missing/invalid.
+ */
+async function verifyTurnstile(token: unknown, request: Request): Promise<string | null> {
+  const secret = process.env.TURNSTILE_SECRET_KEY?.trim();
+  if (!secret) return null;
+  if (typeof token !== "string" || !token) return "Please complete the verification step.";
+  try {
+    const ip = request.headers.get("x-nf-client-connection-ip") || request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "";
+    const params = new URLSearchParams({ secret, response: token });
+    if (ip) params.set("remoteip", ip);
+    const verify = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
+      method: "POST",
+      body: params,
+      signal: AbortSignal.timeout(8000),
+    });
+    const result = (await verify.json()) as { success?: boolean };
+    if (result.success) return null;
+  } catch {
+    return "We couldn’t verify you just now. Please try again in a moment.";
+  }
+  return "Please complete the verification step.";
+}
+
 export async function POST(request: Request) {
   if (!sameOrigin(request)) return Response.json({ error: "Folio blocked that request because it did not come from the Folio app. Please reload the page and try again." }, { status: 403 });
   try {
@@ -13,9 +40,18 @@ export async function POST(request: Request) {
     const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
     const password = typeof body.password === "string" ? body.password : "";
     if (!await allowAuthAttempt(request, "credentials") || !await allowAuthAttempt(request, "credentials-email", email)) return Response.json({ error: "Too many attempts. Please try again in 15 minutes." }, { status: 429 });
+    // Honeypot: the sign-up form renders a hidden `website` field that humans
+    // never see. A filled value means an automated script — answer with the
+    // same shape as success so the bot learns nothing, but create nothing.
+    const honeypot = typeof body.website === "string" ? body.website.trim() : "";
+    if (honeypot) {
+      return Response.json({ user: null, destination: "/overview", welcomeEmailSent: false, ok: true });
+    }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) return Response.json({ error: "Please enter a valid email address." }, { status: 400 });
     if (password.length < 8 || password.length > 128) return Response.json({ error: "Use a password between 8 and 128 characters." }, { status: 400 });
     if (body.action === "register") {
+      const turnstileError = await verifyTurnstile(body.turnstileToken, request);
+      if (turnstileError) return Response.json({ error: turnstileError }, { status: 403 });
       const name = typeof body.name === "string" ? body.name.trim().slice(0, 80) : "";
       if (!name) return Response.json({ error: "Please enter your name." }, { status: 400 });
       const passwordHash = await hashPassword(password);

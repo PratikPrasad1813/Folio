@@ -1,0 +1,4 @@
+Contact: mailto:pratikprasad1813@gmail.com
+Expires: 2027-12-10T00:00:00.000Z
+Preferred-Languages: en
+Policy: https://github.com/PratikPrasad1813/Folio/blob/main/SECURITY.md

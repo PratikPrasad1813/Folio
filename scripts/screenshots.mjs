@@ -31,6 +31,11 @@ if (process.env.DATABASE_URL) {
   catch (error) { if (error.message.startsWith("Screenshot safety")) throw error; failSafety("DATABASE_URL cannot be verified."); }
 }
 process.env.DATABASE_URL = screenshotUrl;
+// The session pool (DDL / advisory locks) reads DATABASE_URL_UNPOOLED when it
+// is set. Overriding only DATABASE_URL once sent applySchema() to whatever
+// database the operator's .env.local pointed at — the exact isolation leak
+// this script exists to prevent. Point both at the dedicated capture database.
+process.env.DATABASE_URL_UNPOOLED = screenshotUrl;
 process.env.FOLIO_ENCRYPTION_KEY = randomBytes(32).toString("hex");
 const load = createRequire(import.meta.url)("./folio-test-loader.cjs");
 const { db, pool } = load(resolve("src/db/index.ts"));

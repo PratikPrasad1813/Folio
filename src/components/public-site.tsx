@@ -826,6 +826,17 @@ export function ProductShowcase({ theme = "light" }: { theme?: LandingTheme }) {
   const screen = SCREENS[selected];
   const themedName = (theme === "dark" ? screen.dark ?? `${screen.name}-dark` : screen.light ?? screen.name);
   const lightName = screen.light ?? screen.name;
+
+  // Warm the tab images into the browser cache as soon as the showcase mounts
+  // (current theme first), so switching tabs never shows an empty stage while
+  // the next capture loads.
+  useEffect(() => {
+    for (const item of SCREENS) {
+      const name = theme === "dark" ? item.dark ?? `${item.name}-dark` : item.light ?? item.name;
+      const image = new Image();
+      image.src = `/screenshots/${name}.png`;
+    }
+  }, [theme]);
   return (
     <div className="fl-showcase">
       <div className="fl-showcase-tabs" role="tablist" aria-label="Explore actual Folio screens">
@@ -1038,7 +1049,7 @@ export function LandingPage() {
                 <Sparkles size={11} />
                 Made in India
               </span>
-              <span>for the world · Folio 2.0 with BYOK AI</span>
+              <span>for the world · Folio 3.0 with BYOK AI</span>
               <ArrowRight size={13} className="fl-badge-arrow" />
             </a>
             <h1 className="fl-h1" id="hero-title">

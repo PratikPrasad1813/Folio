@@ -5,9 +5,9 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
-import { resolve } from "node:path";
 import { spawn } from "node:child_process";
 import { createServer } from "node:net";
+import { resolve } from "node:path";
 import { chromium } from "playwright";
 import { and, eq } from "drizzle-orm";
 import { loadFolioEnv } from "./lib/env.mjs";
@@ -263,6 +263,10 @@ try {
 
   const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
+  // Always `next dev`: the browser half of this suite injects
+  // `window.__FOLIO_AI_TEST_PROVIDER__`, which provider-manager.ts only
+  // honors when NODE_ENV !== "production" (the mock must never ship).
+  const useProduction = false;
   server = spawn(
     process.execPath,
     ["node_modules/next/dist/bin/next", "dev", "--hostname", "127.0.0.1", "--port", String(port)],
@@ -524,7 +528,8 @@ try {
 
   await page.locator(".fa-task-error-card").waitFor({ timeout: 20_000 });
   await page.getByText("First part of the analysis before device error.").waitFor({ timeout: 10_000 });
-  await page.getByText("Partial output preserved").waitFor({ timeout: 10_000 });
+  // exact: the error card also contains "Response interrupted · partial output preserved"
+  await page.getByText("Partial output preserved", { exact: true }).waitFor({ timeout: 10_000 });
 
   // Switch provider back to normal mode and click "Retry task"
   await page.evaluate(() => {

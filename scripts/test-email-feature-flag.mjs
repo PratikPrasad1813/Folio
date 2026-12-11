@@ -11,6 +11,7 @@ import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID, scryptSync } from "node:crypto";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
+import { existsSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { createServer } from "node:net";
 import { chromium } from "playwright";
@@ -174,8 +175,20 @@ async function waitForHydrated(page, selector) {
   );
 }
 
+// next dev can abort or interrupt an in-flight navigation while it finishes
+// compiling (net::ERR_ABORTED, "interrupted by another navigation"). Let the
+// dust settle and try again before giving up.
+async function gotoStable(page, url) {
+  let last;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try { await page.goto(url, { waitUntil: "domcontentloaded", timeout: 90_000 }); return; }
+    catch (error) { last = error; await new Promise((resolve) => setTimeout(resolve, 1_500)); }
+  }
+  throw last;
+}
+
 async function signInUi(page, base, email) {
-  await page.goto(`${base}/login`, { waitUntil: "domcontentloaded", timeout: 90_000 });
+  await gotoStable(page, `${base}/login`);
   await waitForHydrated(page, "form#auth-email-form");
   await page.getByLabel("Email address", { exact: true }).fill(email);
   await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
@@ -198,13 +211,13 @@ async function checksDisabled(base, browser) {
   const page = await ctx.newPage();
 
   // Sign-in page: no recovery link; provider buttons and email sign-in still present.
-  await page.goto(`${base}/login`, { waitUntil: "domcontentloaded", timeout: 90_000 });
+  await gotoStable(page, `${base}/login`);
   await page.getByRole("button", { name: /Continue with Google/ }).waitFor({ timeout: 90_000 });
   assert.equal(await page.getByText("Forgot your password?").count(), 0, "Recovery link hidden");
   assert.equal(await page.getByRole("button", { name: /Continue with GitHub/ }).count(), 1, "GitHub sign-in still offered");
 
   // Recovery page: no form and no fake success; calm notice only.
-  await page.goto(`${base}/recover`, { waitUntil: "domcontentloaded", timeout: 90_000 });
+  await gotoStable(page, `${base}/recover`);
   await page.locator(".folio-notice").waitFor({ timeout: 90_000 });
   assert.ok((await page.locator(".folio-notice").textContent()).includes(SETUP_NOTICE), "Recovery notice shown");
   assert.equal(await page.getByLabel("Email address", { exact: true }).count(), 0, "No recovery request form");
@@ -214,7 +227,7 @@ async function checksDisabled(base, browser) {
   page.on("request", (request) => {
     if (request.url().includes("/api/auth/verify")) verifyCalls.push(request.url());
   });
-  await page.goto(`${base}/verify-email#token=${"a".repeat(64)}`, { waitUntil: "domcontentloaded", timeout: 90_000 });
+  await gotoStable(page, `${base}/verify-email#token=${"a".repeat(64)}`);
   await page.locator(".folio-notice").waitFor({ timeout: 90_000 });
   await page.waitForTimeout(800);
   assert.equal(verifyCalls.length, 0, "Verify page makes no API call while disabled");
@@ -228,7 +241,7 @@ async function checksDisabled(base, browser) {
   assert.equal(await page.getByText(/verification link sent/i).count(), 0, "No false 'sent' message");
 
   // Settings: no verify control, no 'Email unverified' chip; provider linking still available.
-  await page.goto(`${base}/settings`, { waitUntil: "domcontentloaded", timeout: 90_000 });
+  await gotoStable(page, `${base}/settings`);
   await page.getByText("Sign-in method").waitFor({ timeout: 90_000 });
   assert.equal(await page.getByRole("button", { name: /Verify email address/ }).count(), 0, "No settings verify button");
   assert.equal(await page.getByText("Email unverified").count(), 0, "No unverified chip");
@@ -315,10 +328,10 @@ async function checksEnabled(base, browser) {
   const ctx = await newContext(browser, base);
   const page = await ctx.newPage();
 
-  await page.goto(`${base}/login`, { waitUntil: "domcontentloaded", timeout: 90_000 });
+  await gotoStable(page, `${base}/login`);
   await page.getByText("Forgot your password?").waitFor({ timeout: 90_000 });
 
-  await page.goto(`${base}/recover`, { waitUntil: "domcontentloaded", timeout: 90_000 });
+  await gotoStable(page, `${base}/recover`);
   await page.getByLabel("Email address", { exact: true }).waitFor({ timeout: 90_000 });
   assert.equal(await page.locator(".folio-notice").count(), 0, "Recovery form is restored");
   await page.getByLabel("Email address", { exact: true }).fill(accounts.resetTarget);
@@ -335,7 +348,7 @@ async function checksEnabled(base, browser) {
   assertNoTechnicalDetails(feedback);
   assert.ok(feedback.length > 0 && !/sent to/i.test(feedback), "Failure is reported honestly");
 
-  await page.goto(`${base}/settings`, { waitUntil: "domcontentloaded", timeout: 90_000 });
+  await gotoStable(page, `${base}/settings`);
   await page.getByRole("button", { name: /Verify email address/ }).waitFor({ timeout: 90_000 });
 
   // Verified account: no verification prompt.
@@ -347,7 +360,7 @@ async function checksEnabled(base, browser) {
   await verifiedCtx.close();
 
   // Verification page: an invalid token shows the calm, specific error.
-  await page.goto(`${base}/verify-email#token=${"b".repeat(64)}`, { waitUntil: "domcontentloaded", timeout: 90_000 });
+  await gotoStable(page, `${base}/verify-email#token=${"b".repeat(64)}`);
   await page.getByRole("heading", { name: /Link couldn/ }).waitFor({ timeout: 90_000 });
 
   await ctx.close();
@@ -357,13 +370,17 @@ async function checksEnabled(base, browser) {
 async function runMode(enabled, browser) {
   const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
+  // This test toggles NEXT_PUBLIC_EMAIL_FEATURES_ENABLED per server spawn.
+  // NEXT_PUBLIC_* values are inlined at build time, so the enabled mode can
+  // only be exercised against `next dev` (which reads env at runtime).
+  const useProduction = false;
   const server = spawn(
     process.execPath,
-    ["node_modules/next/dist/bin/next", "dev", "--hostname", "127.0.0.1", "--port", String(port)],
+    ["node_modules/next/dist/bin/next", useProduction ? "start" : "dev", "--hostname", "127.0.0.1", "--port", String(port)],
     {
       env: {
         ...process.env,
-        NODE_ENV: "development",
+        NODE_ENV: useProduction ? "production" : "development",
         APP_URL: base,
         NEXT_PUBLIC_APP_URL: base,
         NEXT_PUBLIC_EMAIL_FEATURES_ENABLED: enabled ? "true" : "false",

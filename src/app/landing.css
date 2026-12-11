@@ -181,7 +181,9 @@
 /* Decorative marks (Notion-style hand-drawn punctuation) */
 .fl-mark { position: absolute; pointer-events: none; }
 .fl-mark.is-squiggle { top: 30px; left: calc(50% - 470px); color: var(--fl-coral); opacity: .8; }
-.fl-mark.is-sparkle { top: 84px; right: calc(50% - 440px); color: var(--fl-marigold); }
+/* Sits fully OUTSIDE the 920px hero frame: at right: calc(50% - 440px) it
+   overlapped the recorded video's Task-details drawer (the Delete button). */
+.fl-mark.is-sparkle { top: 84px; right: calc(50% - 505px); color: var(--fl-marigold); }
 .fl-mark.is-ring { bottom: 190px; left: calc(50% - 500px); width: 34px; height: 34px; border: 2px solid var(--fl-sky); border-radius: 9999px; opacity: .55; }
 .fl-mark.is-dot { bottom: 240px; right: calc(50% - 460px); width: 12px; height: 12px; border-radius: 9999px; background: var(--fl-marigold); opacity: .7; }
 
@@ -304,7 +306,11 @@
 .fl-stage-bar > span:nth-child(2) { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: var(--fl-ink-40); }
 .fl-stage-badge { margin-left: auto; }
 .fl-stage .lp-product-image { background: var(--fl-canvas); }
-.fl-stage .lp-product-image img { width: 100%; height: auto; }
+/* The captures are 1440×1000 (1.44), not 3:2 — pinning the stage to 3:2 with
+   object-fit: cover cropped the bottom of every screen (the Folio AI composer
+   was the visible casualty). Show the capture whole. */
+.fl-stage .lp-product-image { aspect-ratio: auto; }
+.fl-stage .lp-product-image img { width: 100%; height: auto; aspect-ratio: auto; object-fit: contain; }
 .fl-stage .lp-image-fallback { border-radius: 0; box-shadow: none; }
 .fl-showcase-caption {
   display: flex; align-items: baseline; justify-content: space-between; gap: 16px;
@@ -391,7 +397,7 @@
 .fl-cal-event + .fl-cal-event { border-top: 1px solid rgba(0,0,0,.05); }
 .fl-cal-date {
   display: flex; flex-direction: column; align-items: center; justify-content: center;
-  width: 46px; height: 36px; border-radius: 8px; flex-shrink: 0; background: var(--fl-sky-tint); color: #1c6fb5;
+  width: 54px; height: 36px; padding: 0 4px; border-radius: 8px; flex-shrink: 0; background: var(--fl-sky-tint); color: #1c6fb5;
 }
 .fl-cal-date b { font-size: 13px; font-weight: 700; line-height: 1; }
 .fl-cal-date small { font-size: 8.5px; font-weight: 600; letter-spacing: .05em; margin-top: 2px; white-space: nowrap; }
@@ -641,6 +647,10 @@
 .folio-landing.is-fl-dark .fl-nav a:hover { color: var(--fl-ink); background: rgba(255, 255, 255, 0.07); }
 .folio-landing.is-fl-dark .fl-gh-pill { background: var(--fl-card); }
 .folio-landing.is-fl-dark .fl-gh-pill:hover { border-color: rgba(255, 255, 255, 0.22); background: var(--fl-card-hi); }
+/* Explicit colours: the Sign in link must never inherit a stale dark value
+   against the dark header (defence in depth on top of --fl-ink-95). */
+.folio-landing.is-fl-dark .fl-signin-link,
+.folio-landing.is-fl-dark .fl-mobile-nav a { color: var(--fl-ink); }
 .folio-landing.is-fl-dark .fl-signin-link:hover,
 .folio-landing.is-fl-dark .fl-mobile-nav a:hover { background: rgba(255, 255, 255, 0.07); }
 .folio-landing.is-fl-dark .fl-menu-toggle { background: var(--fl-card); }

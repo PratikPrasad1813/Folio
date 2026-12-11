@@ -867,6 +867,7 @@ export function FolioAIPanel({ userName, isFullscreen = false, onBackToFolio }: 
           resumeOptions?.task.conversationId ??
           activeConversationIdRef.current ??
           history.activeId,
+
         modelId,
         provider,
         contextMessages,

@@ -17,7 +17,11 @@ const plausible = (value: string) => !value || /^(19[7-9]\d|2[01]\d\d)-\d{2}-\d{
 function autosize(element: HTMLTextAreaElement | null) {
   if (!element) return;
   element.style.height = "auto";
-  element.style.height = `${element.scrollHeight}px`;
+  // `scrollHeight` covers content + padding but NOT the border. With
+  // box-sizing: border-box the last line used to sit under the bottom border
+  // (the "NOTES clipped at the bottom" bug) — add the border back.
+  const borders = element.offsetHeight - element.clientHeight;
+  element.style.height = `${element.scrollHeight + borders}px`;
 }
 
 export function TaskDetails({
@@ -172,7 +176,7 @@ export function TaskDetails({
           <div>
             <dt><FolderKanban size={14} aria-hidden="true" />Project</dt>
             <dd>
-              <select className="tk-prop-input" aria-label="Project" value={task.projectId ?? ""} onChange={(event) => save({ projectId: event.target.value || null, milestoneId: null })}>
+              <select className="tk-prop-input" aria-label="Project" title={projects.find((entry) => entry.id === task.projectId)?.name ?? "No project"} value={task.projectId ?? ""} onChange={(event) => save({ projectId: event.target.value || null, milestoneId: null })}>
                 <option value="">No project</option>
                 {projects.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}{entry.archived ? " (archived)" : ""}</option>)}
               </select>
@@ -182,7 +186,7 @@ export function TaskDetails({
             <div>
               <dt><MilestoneIcon size={14} aria-hidden="true" />Milestone</dt>
               <dd>
-                <select className="tk-prop-input" aria-label="Milestone" value={task.milestoneId ?? ""} onChange={(event) => save({ milestoneId: event.target.value || null })}>
+                <select className="tk-prop-input" aria-label="Milestone" title={milestones.find((milestone) => milestone.id === task.milestoneId)?.title ?? "No milestone"} value={task.milestoneId ?? ""} onChange={(event) => save({ milestoneId: event.target.value || null })}>
                   <option value="">No milestone</option>
                   {milestones.map((milestone) => <option key={milestone.id} value={milestone.id}>{milestone.title}{milestone.completed ? " ✓" : ""}</option>)}
                 </select>

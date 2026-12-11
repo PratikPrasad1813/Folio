@@ -1,0 +1,123 @@
+name: CI
+
+# Runs on every push and pull request: lint, typecheck, build, unit tests and
+# the test:* integration scripts against a disposable PostgreSQL. This is the
+# gate that release.yml (tags only) used to be the only place for.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint-and-typecheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+      - run: npm ci
+      - name: Lint
+        run: npm run lint
+      - name: Typecheck
+        run: npm run typecheck
+
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # The database is lazy: `next build` must succeed without connecting.
+      # The value only exists so any accidental build-time resolution sees a
+      # well-formed URL instead of crashing.
+      DATABASE_URL: postgresql://postgres@127.0.0.1:5432/folio_ci
+      DATABASE_URL_UNPOOLED: postgresql://postgres@127.0.0.1:5432/folio_ci
+      FOLIO_ENCRYPTION_KEY: ci-only-encryption-key-0123456789abcdef
+      APP_URL: http://127.0.0.1:3000
+      NEXT_PUBLIC_APP_URL: http://127.0.0.1:3000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+      - run: npm ci
+      - name: Build (typecheck is part of next build in V3.0)
+        run: npm run build
+
+  unit-and-desktop-sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+      - run: npm ci
+      - name: Unit tests (node:test via tsx)
+        run: >-
+          npx --yes tsx --test
+          src/lib/desktop/local-search.test.ts
+          src/lib/desktop/api-base.test.ts
+          src/lib/workspace-sync.test.ts
+          src/lib/google-origin.test.ts
+          src/lib/folio-ai/mascot-mood.test.ts
+          src/lib/folio-ai/byok-service.test.ts
+          src/lib/folio-ai/key-rules.test.ts
+          src/lib/folio-ai/provider-errors.test.ts
+          src/lib/secret-vault.test.ts
+          src/lib/folio-ai/intent-pipeline.test.ts
+          src/lib/folio-ai/plan-preview.test.ts
+          src/lib/folio-ai/planner.test.ts
+      - name: Offline desktop sync checks
+        run: npm run test:desktop-sync
+      - name: Desktop config guards
+        run: node scripts/check-desktop-config.mjs
+
+  integration-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: folio
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/folio
+      DATABASE_URL_UNPOOLED: postgresql://postgres:postgres@127.0.0.1:5432/folio
+      FOLIO_ENCRYPTION_KEY: ci-only-encryption-key-0123456789abcdef
+      APP_URL: http://127.0.0.1:3000
+      NEXT_PUBLIC_APP_URL: http://127.0.0.1:3000
+      NEXT_PUBLIC_EMAIL_FEATURES_ENABLED: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+      - run: npm ci
+      - name: Initialise schema
+        run: npm run db:init
+      - name: Auth flow
+        run: npm run test:auth
+      - name: Account deletion
+        run: npm run test:account-deletion
+      - name: Email feature flag
+        run: npm run test:email-flag
+      - name: Folio AI long-running actions
+        run: npm run test:ai-tasks

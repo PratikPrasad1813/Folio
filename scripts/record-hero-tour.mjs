@@ -9,7 +9,11 @@ import { readFileSync, mkdirSync } from "node:fs";
 
 const BASE = process.env.FOLIO_BASE ?? "http://localhost:3000";
 const THEME = process.env.FOLIO_TOUR_THEME === "dark" ? "dark" : "light";
-const TOKEN = readFileSync("/home/z/my-project/scripts/.demo_session", "utf8").trim();
+// Session file: FOLIO_DEMO_SESSION overrides; defaults to the demo session the
+// repo's own tooling writes (scripts/.demo_session). The old hardcoded
+// /home/z/my-project path only existed on the original author's machine.
+const SESSION_FILE = process.env.FOLIO_DEMO_SESSION ?? "scripts/.demo_session";
+const TOKEN = readFileSync(SESSION_FILE, "utf8").trim();
 const OUT_DIR = `/tmp/folio-video-${THEME}`;
 mkdirSync(OUT_DIR, { recursive: true });
 console.log(`Recording hero tour — theme: ${THEME} → ${OUT_DIR}`);

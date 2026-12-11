@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID, scryptSync } from "node:crypto";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
+import { existsSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { createServer } from "node:net";
 import { chromium } from "playwright";
@@ -431,13 +432,17 @@ try {
   /* ---------------------------------------------------------------------- */
   const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
+  // Prefer `next start` when a build exists: next dev live-reload can
+  // re-navigate pages mid-assertion on some machines (see test-auth-local).
+  // FOLIO_TEST_SERVER=development forces the dev server.
+  const useProduction = process.env.FOLIO_TEST_SERVER !== "development" && existsSync(resolve(".next/BUILD_ID"));
   server = spawn(
     process.execPath,
-    ["node_modules/next/dist/bin/next", "dev", "--hostname", "127.0.0.1", "--port", String(port)],
+    ["node_modules/next/dist/bin/next", useProduction ? "start" : "dev", "--hostname", "127.0.0.1", "--port", String(port)],
     {
       env: {
         ...process.env,
-        NODE_ENV: "development",
+        NODE_ENV: useProduction ? "production" : "development",
         APP_URL: base,
         NEXT_PUBLIC_APP_URL: base,
         SMTP_URL: "",

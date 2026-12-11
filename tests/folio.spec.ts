@@ -139,8 +139,10 @@ test("sign-in gates the workspace, new accounts start empty, and all CRUD flows 
 });
 
 test("workspace API is authenticated, validated, and isolated per account", async ({ playwright }) => {
-  const first = await playwright.request.newContext({ baseURL: BASE });
-  const second = await playwright.request.newContext({ baseURL: BASE });
+  // State-changing requests must carry an Origin header (sameOrigin() rejects
+  // cookie-authenticated mutations without browser metadata — V3.0 CSRF rule).
+  const first = await playwright.request.newContext({ baseURL: BASE, extraHTTPHeaders: { Origin: BASE } });
+  const second = await playwright.request.newContext({ baseURL: BASE, extraHTTPHeaders: { Origin: BASE } });
   expect((await first.get("/api/workspace")).status()).toBe(401);
   const a = credentials(); const b = credentials();
   expect((await first.post("/api/auth", { data: { action: "register", name: "Ada One", ...a } })).status()).toBe(200);
@@ -168,6 +170,9 @@ test("workspace API is authenticated, validated, and isolated per account", asyn
     expect(after[kind].some((row: { id: string }) => row.id === item.id)).toBe(false);
   }
   expect((await first.post("/api/workspace", { headers: { Origin: "https://another-site.example" }, data: { kind: "ideas", data: { title: "CSRF attempt" } } })).status()).toBe(403);
+  // A mutation with the session cookie but no Origin and no sec-fetch metadata
+  // is refused outright (ancient-browser CSRF shape).
+  expect((await first.post("/api/workspace", { headers: { Origin: "" }, data: { kind: "ideas", data: { title: "No origin" } } })).status()).toBe(403);
   expect((await first.post("/api/auth", { data: { action: "register", name: "Again", email: a.email, password: a.password } })).status()).toBe(409);
   const duplicates = await first.get("/api/workspace");
   expect(duplicates.status()).toBe(200);

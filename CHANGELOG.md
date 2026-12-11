@@ -3,6 +3,41 @@
 Folio versions follow `V<major>.<minor>`: every release bumps the minor number (V1.1 → V1.2 → V1.3 …) and a major release moves to the next whole number (V2).
 The version lives in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, `package.json` and `src/lib/desktop-downloads.ts` (installer file names).
 
+## V3.0 — 2026-12-10
+
+The pre-launch hardening release: Folio ran a full security audit (67 checks) and fixed everything it found, cleaned up the UI bugs found in review, rewrote the legal pages, and added one-click demo workspaces. Installers and the website are version `3.0.0`.
+
+### Security
+- **Fail-closed secrets in production.** Folio now refuses to run in production if the encryption keys are missing or weak (it previously fell back to a key derived from the database URL). Existing encrypted tokens can be rotated with `FOLIO_ENCRYPTION_KEY_PREVIOUS`.
+- **Full security headers on every page and API route:** an enforcing Content-Security-Policy (plus a report-only policy that sends reports to `/api/csp-report`), HSTS, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, a strict Referrer-Policy, and a closed-by-default Permissions-Policy.
+- **CSRF hardening.** Cookie-authenticated mutations now require a same-origin `Origin` header (or same-origin fetch metadata); requests without either are rejected with a plain-English 403. Desktop Bearer requests are unaffected.
+- **Bot protection on sign-up:** a honeypot field plus optional Cloudflare Turnstile (set the two `TURNSTILE_*` keys to enable it), both server-side. Bots get a fake “success” so they learn nothing.
+- **New rate limits:** demo-workspace creation and Folio AI generation (60 requests / 15 minutes per account) join the existing sign-in limits.
+- **CI on every push and pull request** (`.github/workflows/ci.yml`): lint, typecheck, build, unit tests, desktop-sync checks, and auth / account-deletion / email-flag / AI integration tests against a real Postgres service.
+- **Build safety:** `ignoreBuildErrors` is now `false` — a type error fails the build instead of shipping.
+- Removed dead code (`auth-landing.tsx`) and fixed the middleware, which protected a path the app doesn't have.
+- Dependency audit: the critical `cross-spawn` advisory and eight moderates fixed (`npm audit fix`, no breaking changes); four moderate advisories remain in dev-only tooling (drizzle-kit chain) and do not affect the shipped app.
+- `SECURITY.md` and `/.well-known/security.txt` now tell researchers how to report issues.
+
+### Fixed (UI review)
+- Calendar: removed the duplicated “All events” filter and the second “New event” button.
+- Task details: the Project and Milestone selects no longer clip their labels (wider label column + hover tooltips), and the Notes box no longer cuts off its last line while typing.
+- Landing showcase: the Folio AI tab’s chat input is no longer cropped (stage images now fit their frames instead of a forced 3:2 crop), and tab screenshots are preloaded so switching tabs doesn’t flash an empty stage.
+- Landing hero: the Diwali sparkle no longer overlaps the recorded video’s Delete button.
+- Workflows calendar card: month cells clip cleanly instead of letting “+N more” spill over the cell border; DIWALI badge has room to breathe.
+- Dark landing header: an explicit colour rule guarantees the “Sign in” link stays readable.
+- **Folio AI panel remount:** the AI panel was keyed to remount the moment workspace data finished loading, which silently orphaned in-flight AI tasks — conversation state (and the chat you were mid-way through) could reset between messages. The panel now mounts once per account and only resets when the account actually changes.
+
+### Added
+- **One-click demo workspace** on the sign-in and sign-up screens: a fresh example workspace, no account needed, automatically purged after ~24 hours (rate-limited per network).
+- **Terms of Service and Privacy Policy rewritten** as full, detailed documents (liability, AI/BYOK specifics, Google API disclosures, retention, your rights, contact).
+- Data-export and account-deletion commitments are stated honestly in the legal pages (export on request until self-serve ships).
+
+### Changed
+- Package renamed from `nextjs-postgresql-template` to `folio`.
+- Screenshot capture tooling no longer leaks its environment into other scripts.
+- **Development hot-reload:** `allowedDevOrigins` in `next.config.ts` (extendable with `ALLOWED_DEV_ORIGINS`, comma-separated hostnames) so Next 16 accepts HMR WebSocket connections from `127.0.0.1` and preview/proxy hosts instead of blocking them with a 403 and silently detaching hot-reload.
+
 ## V2.1 — 2026-12-08
 
 A reliability release for the Windows desktop app: Folio no longer leaves an invisible process behind, so the taskbar icon, Alt + Tab and the uninstaller work again. Installers and the website are version `2.1.0`.

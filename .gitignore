@@ -5,6 +5,14 @@ node_modules/
 .next/
 out/
 build/
+next-env.d.ts
+*.tsbuildinfo
+
+# Security audit working file — lists the app's weaknesses, never commit it
+AUDIT.md
+
+# Local demo-session token produced by capture/record scripts
+scripts/.demo_session
 
 # Tauri build output and generated schemas — reproduced by `npx tauri build`
 src-tauri/target/

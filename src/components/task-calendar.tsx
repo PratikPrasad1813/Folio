@@ -278,20 +278,6 @@ export function TaskCalendar({ actions, tasks, persistKey, showProjects = false,
             {google?.status.canWrite && (
               <button type="button" className="pj-btn is-secondary is-sm" onClick={() => setEventDialog({ mode: "create", defaults: { date: selected, allDay: false } })}><Plus size={14} aria-hidden="true" />New event</button>
             )}
-            {google?.status.connected && (
-              <label className="pj-select is-sm">
-                <select value={eventFilter} onChange={(changeEvent) => setEventFilter(changeEvent.target.value as typeof eventFilter)} aria-label="Filter the calendar by event type">
-                  <option value="all">All events</option>
-                  <option value="google">Google Calendar</option>
-                  <option value="tasks">Folio tasks</option>
-                  <option value="projects">Project deadlines</option>
-                  {showMilestones && <option value="milestones">Milestones</option>}
-                </select>
-              </label>
-            )}
-            {google?.status.canWrite && (
-              <button type="button" className="pj-btn is-secondary is-sm" onClick={() => setEventDialog({ mode: "create", defaults: { date: selected, allDay: false } })}><Plus size={14} aria-hidden="true" />New event</button>
-            )}
             {completedToggle && (
               <button type="button" className={`pj-btn is-ghost is-sm ${doneMode === "show" ? "is-active" : ""}`} aria-pressed={doneMode === "show"} onClick={() => setDoneMode(doneMode === "show" ? "hide" : "show")}>Show completed</button>
             )}

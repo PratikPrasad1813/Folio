@@ -185,29 +185,45 @@ export function sameOrigin(request: Request) {
   // web page on another site cannot add an Authorization header without the
   // server's explicit CORS approval, which only the Folio desktop origins get.
   if (bearerToken(request.headers.get("authorization"))) return true;
-  if (request.headers.get("sec-fetch-site") === "cross-site") return false;
+  // Safe methods change nothing, so they carry no CSRF risk (and browsers do
+  // not attach Origin to them).
+  const method = request.method.toUpperCase();
+  if (method === "GET" || method === "HEAD" || method === "OPTIONS") return true;
+  const secFetchSite = request.headers.get("sec-fetch-site");
+  if (secFetchSite === "cross-site") return false;
   const origin = request.headers.get("origin");
-  if (!origin) return true; // SameSite cookies and JSON-only endpoints protect browser requests without Origin.
-  try {
-    const originUrl = new URL(origin);
-    const reqUrl = new URL(request.url);
-    const reqOrigin = requestOrigin(request);
-    const configuredUrl = reqOrigin ? new URL(reqOrigin) : null;
-    if (originUrl.origin === reqOrigin) return true;
-    if (originUrl.host === reqUrl.host) return true;
-    if (originUrl.host === request.headers.get("host")) return true;
-    if (
-      configuredUrl &&
-      ["localhost", "127.0.0.1"].includes(originUrl.hostname) &&
-      ["localhost", "127.0.0.1"].includes(configuredUrl.hostname) &&
-      originUrl.port === configuredUrl.port
-    ) {
-      return true;
+  if (origin && origin !== "null") {
+    try {
+      const originUrl = new URL(origin);
+      const reqUrl = new URL(request.url);
+      const reqOrigin = requestOrigin(request);
+      const configuredUrl = reqOrigin ? new URL(reqOrigin) : null;
+      if (originUrl.origin === reqOrigin) return true;
+      if (originUrl.host === reqUrl.host) return true;
+      if (originUrl.host === request.headers.get("host")) return true;
+      if (
+        configuredUrl &&
+        ["localhost", "127.0.0.1"].includes(originUrl.hostname) &&
+        ["localhost", "127.0.0.1"].includes(configuredUrl.hostname) &&
+        originUrl.port === configuredUrl.port
+      ) {
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
     }
-    return false;
-  } catch {
-    return false;
   }
+  // No Origin header. Modern browsers attach sec-fetch-site to every request,
+  // so trust it when present: only same-origin/same-site pages may mutate.
+  if (secFetchSite) return secFetchSite === "same-origin" || secFetchSite === "same-site";
+  // Neither header: a non-browser client (cron, curl, operator scripts). Those
+  // never carry the browser session cookie. A request that DOES present the
+  // folio_session cookie with no browser metadata at all is exactly the
+  // ancient-browser CSRF shape this guard exists for — refuse it. (V3.0: state
+  // changes from scripts must send an explicit `Origin` header, as
+  // scripts/test-search-browser.mjs and test-auth-local.mjs already do.)
+  return !/(^|;\s*)folio_session=/.test(request.headers.get("cookie") ?? "");
 }
 const WORKSPACE_DESTINATION = /^\/(overview|projects|tasks|ideas|calendar|ai|settings)(\/|\?|#|$)/;
 export function safeDestination(value: unknown): string {
@@ -221,16 +237,23 @@ export function signedInDestination(user: FolioUser, next: unknown = "/overview"
 export function requiresOnboarding(user: FolioUser): boolean { return !user.onboardingCompletedAt; }
 
 // Shared database-backed limits work across serverless instances. The key contains no raw IP/email.
-export async function allowAuthAttempt(request: Request, purpose = "auth", subject = "") {
+export async function allowAuthAttempt(
+  request: Request,
+  purpose = "auth",
+  subject = "",
+  options: { cap?: number; windowMinutes?: number } = {},
+) {
   await ensureSchema();
+  const cap = options.cap ?? 20;
+  const windowMinutes = options.windowMinutes ?? 15;
   const ip = request.headers.get("x-nf-client-connection-ip") || request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
   // Account-specific limits do not depend on a potentially spoofable client IP.
   const key = hashToken(subject ? `${purpose}:account:${subject.toLowerCase()}` : `${purpose}:${ip}:`);
-  const resetAt = new Date(Date.now() + 15 * 60_000);
+  const resetAt = new Date(Date.now() + windowMinutes * 60_000);
   const [row] = await db.insert(authRateLimits).values({ key, count: 1, resetAt })
     .onConflictDoUpdate({ target: authRateLimits.key, set: {
       count: sql`case when ${authRateLimits.resetAt} < now() then 1 else ${authRateLimits.count} + 1 end`,
       resetAt: sql`case when ${authRateLimits.resetAt} < now() then ${resetAt} else ${authRateLimits.resetAt} end`,
     } }).returning({ count: authRateLimits.count });
-  return row.count <= 20;
+  return row.count <= cap;
 }

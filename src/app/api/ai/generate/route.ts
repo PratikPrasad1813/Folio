@@ -1,4 +1,5 @@
 import { desktopCorsPreflight, withDesktopCors } from "@/lib/sync-auth";
+import { allowAuthAttempt } from "@/lib/auth";
 import { estimateTokenCount, FOLIO_AI_CONFIG } from "@/lib/folio-ai/config";
 import { aiError, aiJson, parseSmallJson, requireAIUser } from "@/lib/folio-ai/http";
 import { streamBYOKChat, type BYOKConfig } from "@/lib/folio-ai/byok-service";
@@ -66,6 +67,13 @@ async function handleGET(request: Request) {
 async function handlePOST(request: Request) {
   try {
     const user = await requireAIUser(request);
+    // Per-account request cap (60 / 15 min). BYOK keys mean Folio pays no
+    // provider cost, but an authenticated client could still use the server as
+    // an unbounded proxy without this. Keyed by user id, so it cannot be
+    // evaded by rotating IPs.
+    if (!await allowAuthAttempt(request, "ai-generate", user.id, { cap: 60 })) {
+      throw new AIRequestError("You're sending Folio AI requests faster than usual. Wait a few minutes and try again.", 429, "rate_limited");
+    }
     const body = await parseSmallJson(request, MAX_BODY_BYTES);
     if (typeof body.taskId !== "string" || !TASK_ID.test(body.taskId)) {
       throw new AIRequestError("An active Folio AI task is required.", 400, "task_required");

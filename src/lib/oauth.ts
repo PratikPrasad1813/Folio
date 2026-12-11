@@ -12,8 +12,16 @@ export function isProviderConfigured(provider: OAuthProvider) {
   const p = OAUTH_PROVIDERS[provider];
   if (!p.clientId() || !p.clientSecret()) return false;
   if (process.env.NODE_ENV !== "production") return true;
-  try { return Boolean((process.env.FOLIO_ENCRYPTION_KEY?.length || 0) >= 32 && process.env.APP_URL && new URL(process.env.APP_URL).protocol === "https:"); }
-  catch { return false; }
+  try {
+    if ((process.env.FOLIO_ENCRYPTION_KEY?.length || 0) < 32 || !process.env.APP_URL) return false;
+    const app = new URL(process.env.APP_URL);
+    // Production deployments must be HTTPS. Loopback (localhost / 127.0.0.1)
+    // is the one exception: browsers and OAuth providers treat it as a secure
+    // context, and it is the only way to run the production server for local
+    // verification and integration tests.
+    const trustworthy = app.protocol === "https:" || ["localhost", "127.0.0.1", "[::1]", "::1"].includes(app.hostname);
+    return trustworthy;
+  } catch { return false; }
 }
 export function configuredProviders() { return { google: isProviderConfigured("google"), github: isProviderConfigured("github") }; }
 export const appOrigin = requestOrigin;

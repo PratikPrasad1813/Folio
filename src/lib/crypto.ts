@@ -13,12 +13,24 @@ const ALGORITHM = "aes-256-gcm";
 const VERSION = "v1";
 const SALT = "folio.google.tokens.v1";
 
+/**
+ * The deployment's symmetric key. Production FAILS CLOSED without it: a key
+ * derived from DATABASE_URL is not a secret (the connection string ships to
+ * every host, appears in logs and dashboards, and rotates for reasons that have
+ * nothing to do with encryption). Development and test keep a local derived
+ * value so `npm run dev` works out of the box; it is never used in production.
+ */
 function secretMaterial(): string {
   const dedicated = process.env.FOLIO_ENCRYPTION_KEY ?? process.env.TOKEN_ENCRYPTION_KEY;
   if (dedicated && dedicated.length >= 16) return dedicated;
-  // No dedicated key configured: derive a stable per-deployment key instead of
-  // storing plaintext tokens. Set FOLIO_ENCRYPTION_KEY in production so rotating
-  // the database URL doesn't invalidate stored credentials.
+  if (process.env.NODE_ENV === "production") {
+    throw new Error(
+      "FOLIO_ENCRYPTION_KEY is not set. Folio refuses to encrypt tokens with a guessable key. " +
+        "Generate one (for example: openssl rand -hex 32) and set FOLIO_ENCRYPTION_KEY on this host, " +
+        "then restart. Every host that serves this database must use the same value.",
+    );
+  }
+  // Development/test only — see the comment above.
   return `${process.env.DATABASE_URL ?? "folio-local"}::folio-token-key`;
 }
 
@@ -26,6 +38,21 @@ let cachedKey: Buffer | null = null;
 function key(): Buffer {
   if (!cachedKey) cachedKey = scryptSync(secretMaterial(), SALT, 32);
   return cachedKey;
+}
+
+/** The previous key during a planned rotation (FOLIO_ENCRYPTION_KEY_PREVIOUS), or null. */
+function previousSecretMaterial(): string | null {
+  const previous = process.env.FOLIO_ENCRYPTION_KEY_PREVIOUS;
+  return previous && previous.length >= 16 ? previous : null;
+}
+
+let cachedPreviousKey: Buffer | null | undefined;
+function previousKey(): Buffer | null {
+  if (cachedPreviousKey === undefined) {
+    const material = previousSecretMaterial();
+    cachedPreviousKey = material ? scryptSync(material, SALT, 32) : null;
+  }
+  return cachedPreviousKey;
 }
 
 /** Seals a secret. Returns null for empty input so callers can store nullable columns. */
@@ -43,18 +70,31 @@ export function openToken(payload: string | null | undefined): string | null {
   if (!payload) return null;
   const parts = payload.split(".");
   if (parts.length !== 4 || parts[0] !== VERSION) return null;
-  try {
-    const decipher = createDecipheriv(ALGORITHM, key(), Buffer.from(parts[1], "base64url"));
-    decipher.setAuthTag(Buffer.from(parts[2], "base64url"));
-    return Buffer.concat([decipher.update(Buffer.from(parts[3], "base64url")), decipher.final()]).toString("utf8");
-  } catch {
-    // Wrong key or tampered ciphertext: treat as "no token" and force re-auth.
-    return null;
+  // Resolve keys OUTSIDE the try: a missing production key must surface as a
+  // configuration error, not be swallowed as "no token".
+  const keys = [key(), previousKey()].filter((candidate): candidate is Buffer => candidate !== null);
+  for (const candidate of keys) {
+    try {
+      const decipher = createDecipheriv(ALGORITHM, candidate, Buffer.from(parts[1], "base64url"));
+      decipher.setAuthTag(Buffer.from(parts[2], "base64url"));
+      return Buffer.concat([decipher.update(Buffer.from(parts[3], "base64url")), decipher.final()]).toString("utf8");
+    } catch {
+      // Wrong key or tampered ciphertext: try the next configured key.
+    }
   }
+  return null;
 }
 
 function signingSecret() {
-  return process.env.FOLIO_ENCRYPTION_KEY ?? process.env.TOKEN_ENCRYPTION_KEY ?? `${process.env.DATABASE_URL ?? "folio-local"}::folio-csrf`;
+  const dedicated = process.env.FOLIO_ENCRYPTION_KEY ?? process.env.TOKEN_ENCRYPTION_KEY;
+  if (dedicated && dedicated.length >= 16) return dedicated;
+  if (process.env.NODE_ENV === "production") {
+    throw new Error(
+      "FOLIO_ENCRYPTION_KEY is not set. Folio refuses to sign state with a guessable secret. " +
+        "Generate one (for example: openssl rand -hex 32) and set FOLIO_ENCRYPTION_KEY on this host, then restart.",
+    );
+  }
+  return `${process.env.DATABASE_URL ?? "folio-local"}::folio-csrf`;
 }
 
 /**

@@ -1,6 +1,6 @@
 {
-  "name": "nextjs-postgresql-template",
-  "version": "2.1.0",
+  "name": "folio",
+  "version": "3.0.0",
   "private": true,
   "license": "Apache-2.0",
   "scripts": {
@@ -43,6 +43,7 @@
     "source-map-js": "^1.2.2"
   },
   "devDependencies": {
+    "@playwright/test": "^1.64.1",
     "@tailwindcss/postcss": "4.1.17",
     "@tauri-apps/cli": "^2.12.4",
     "@types/node": "22.19.15",
