@@ -32,7 +32,10 @@ export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
   if (!session && PROTECTED_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`))) {
-    return NextResponse.redirect(new URL("/login", request.url));
+    // Keep where the visitor was headed (login re-opens it after sign-in and
+    // can explain why a demo attempt bounced back to the sign-in screen).
+    const destination = `${pathname}${request.nextUrl.search}`;
+    return NextResponse.redirect(new URL(`/login?next=${encodeURIComponent(destination)}`, request.url));
   }
 
   return NextResponse.next();

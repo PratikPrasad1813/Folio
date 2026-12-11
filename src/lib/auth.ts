@@ -122,21 +122,42 @@ export async function sessionTokenHash() {
   const token = bearer ?? (await cookies()).get(SESSION_COOKIE)?.value;
   return token ? hashToken(token) : null;
 }
-function cookieOptions(expires: Date) {
-  return { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax" as const, path: "/", expires };
+async function cookieOptions(expires: Date) {
+  const h = await headers();
+  const origin = h.get("origin") ?? "";
+  const proto = (h.get("x-forwarded-proto") ?? "").split(",")[0].trim().toLowerCase();
+  const host = (h.get("host") ?? "").toLowerCase();
+  const loopback = host.startsWith("localhost") || host.startsWith("127.0.0.1") || host.startsWith("[::1]");
+  // Secure whenever the browser reached us over HTTPS — including HTTPS
+  // terminated by a preview/reverse proxy in front of a dev server (the
+  // Origin / x-forwarded-proto headers carry that fact). Plain-HTTP loopback
+  // keeps working for local development and for `next start` on localhost.
+  const secure = origin.startsWith("https://") || proto === "https" || (process.env.NODE_ENV === "production" && !loopback);
+  return {
+    httpOnly: true,
+    secure,
+    sameSite: "lax" as const,
+    path: "/",
+    expires,
+    // CHIPS (Partitioned): lets the session cookie live inside cross-site
+    // embeds — e.g. the live-preview iframe — where third-party cookies are
+    // blocked outright. Requires Secure, so it is only set on HTTPS requests;
+    // unsupported browsers simply ignore the attribute.
+    ...(secure ? { partitioned: true } : {}),
+  };
 }
 export async function createSession(userId: string) {
   await destroySession(); // Never reuse a previous provider's browser session.
   const token = randomBytes(32).toString("hex");
   const expiresAt = new Date(Date.now() + SESSION_MS);
   await db.insert(sessions).values({ userId, tokenHash: hashToken(token), expiresAt });
-  (await cookies()).set(SESSION_COOKIE, token, cookieOptions(expiresAt));
+  (await cookies()).set(SESSION_COOKIE, token, await cookieOptions(expiresAt));
 }
 export async function destroySession() {
   const jar = await cookies();
   const token = jar.get(SESSION_COOKIE)?.value;
   if (token && /^[a-f0-9]{64}$/.test(token)) await db.delete(sessions).where(eq(sessions.tokenHash, hashToken(token)));
-  jar.set(SESSION_COOKIE, "", { ...cookieOptions(new Date(0)), maxAge: 0 });
+  jar.set(SESSION_COOKIE, "", { ...(await cookieOptions(new Date(0))), maxAge: 0 });
 }
 export async function renewSession() {
   const jar = await cookies();
@@ -147,7 +168,7 @@ export async function renewSession() {
     .where(and(eq(sessions.tokenHash, hashToken(token)), gt(sessions.expiresAt, new Date())))
     .returning({ id: sessions.id });
   if (!rows.length) return false;
-  jar.set(SESSION_COOKIE, token, cookieOptions(expiresAt));
+  jar.set(SESSION_COOKIE, token, await cookieOptions(expiresAt));
   return true;
 }
 export function publicUser(user: FolioUser) {
