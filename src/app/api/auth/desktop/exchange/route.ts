@@ -1,22 +1,22 @@
 /**
- * POST /api/auth/desktop/exchange — complete a desktop sign-in by consuming
- * a one-time handoff code minted by /api/auth/desktop/handoff (or by the
- * OAuth callback for `?desktop=1` flows).
+ * POST /api/auth/desktop/exchange { code, secret } — finish a desktop sign-in
+ * that arrived through the `folio://auth?code=` link.
  *
- * Called by the LOCAL desktop shell (Tauri webview origin), hence:
+ * Both halves are needed: the one-time code the browser was given, and the secret
+ * of the app that started the sign-in. A link that this app did not ask for can
+ * therefore never switch it to somebody else's account.
+ *
  *   - CORS-restricted to the Tauri webview origins (+ localhost dev),
- *   - no cookie is created — the response carries the public profile and a
- *     dedicated 90-day Bearer token the shell stores in `local_auth`.
- *
- * The code row is deleted atomically with its consumption: replaying a
- * used (or expired) code can never mint a second token.
+ *   - no cookie; the response carries the profile and a 90-day Bearer token,
+ *   - the row is deleted as it is used, so nothing can be replayed.
  */
 
 import { and, eq, gt } from "drizzle-orm";
 import { db } from "@/db";
 import { desktopAuthHandoffs, users } from "@/db/schema";
-import { hashToken, publicUser } from "@/lib/auth";
 import { ensureSchema } from "@/db/migrate";
+import { hashToken, publicUser } from "@/lib/auth";
+import { approvedHandoff, FLOW_SECRET, flowIdFromSecret, OUTDATED_DESKTOP_MESSAGE } from "@/lib/desktop-handoff";
 import { corsJson, desktopCorsPreflight, mintDesktopSessionToken } from "@/lib/sync-auth";
 
 export const dynamic = "force-dynamic";
@@ -32,20 +32,20 @@ export async function POST(request: Request) {
   } catch {
     return corsJson(request, { error: "A valid sign-in code is required." }, 400);
   }
-  const code = body && typeof body === "object" && "code" in body
-    ? (body as { code: unknown }).code
-    : null;
-  if (typeof code !== "string" || !/^[a-f0-9]{64}$/.test(code)) {
-    return corsJson(request, { error: "A valid sign-in code is required." }, 400);
-  }
+  const input = (body && typeof body === "object" ? body : {}) as { code?: unknown; secret?: unknown };
+  const code = typeof input.code === "string" && FLOW_SECRET.test(input.code) ? input.code : null;
+  if (!code) return corsJson(request, { error: "A valid sign-in code is required." }, 400);
+  const secret = typeof input.secret === "string" && FLOW_SECRET.test(input.secret) ? input.secret : null;
+  if (!secret) return corsJson(request, { error: OUTDATED_DESKTOP_MESSAGE }, 400);
 
   await ensureSchema();
   const [handoff] = await db.delete(desktopAuthHandoffs)
     .where(and(
       eq(desktopAuthHandoffs.tokenHash, hashToken(code)),
+      eq(desktopAuthHandoffs.destination, approvedHandoff(await flowIdFromSecret(secret))),
       gt(desktopAuthHandoffs.expiresAt, new Date()),
     ))
-    .returning({ userId: desktopAuthHandoffs.userId, destination: desktopAuthHandoffs.destination });
+    .returning({ userId: desktopAuthHandoffs.userId });
   if (!handoff) {
     return corsJson(request, { error: "This sign-in code expired or was already used." }, 401);
   }
@@ -60,6 +60,5 @@ export async function POST(request: Request) {
     user: publicUser(user),
     token,
     expiresAt,
-    destination: handoff.destination,
   });
 }

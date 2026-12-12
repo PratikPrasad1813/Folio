@@ -1,5 +1,6 @@
 "use client";
 
+import { googleConnectMessage } from "@/lib/google-connect-outcomes";
 import { regionalPreferences } from "@/lib/personalization";
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { CalendarDays, ChevronLeft, ChevronRight, CornerDownLeft, Flag, FolderKanban, Plus } from "lucide-react";
@@ -238,7 +239,7 @@ export function TaskCalendar({ actions, tasks, persistKey, showProjects = false,
     if (flag === "connected") {
       void google.sync(false);
     } else {
-      google.setMessage({ tone: "error", text: params.get("message") ?? "Google Calendar wasn’t connected." });
+      google.setMessage({ tone: "error", text: googleConnectMessage(flag) });
     }
     window.history.replaceState(null, "", window.location.pathname);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once, when Google has redirected back and the status has loaded
@@ -267,20 +268,6 @@ export function TaskCalendar({ actions, tasks, persistKey, showProjects = false,
             {google?.status.connected && (
               <label className="pj-select is-sm">
                 <select value={eventFilter} onChange={(entry) => setEventFilter(entry.target.value as typeof eventFilter)} aria-label="Filter calendar by event type">
-                  <option value="all">All events</option>
-                  <option value="google">Google Calendar</option>
-                  <option value="tasks">Folio tasks</option>
-                  <option value="projects">Project deadlines</option>
-                  {showMilestones && <option value="milestones">Milestones</option>}
-                </select>
-              </label>
-            )}
-            {google?.status.canWrite && (
-              <button type="button" className="pj-btn is-secondary is-sm" onClick={() => setEventDialog({ mode: "create", defaults: { date: selected, allDay: false } })}><Plus size={14} aria-hidden="true" />New event</button>
-            )}
-            {google?.status.connected && (
-              <label className="pj-select is-sm">
-                <select value={eventFilter} onChange={(changeEvent) => setEventFilter(changeEvent.target.value as typeof eventFilter)} aria-label="Filter the calendar by event type">
                   <option value="all">All events</option>
                   <option value="google">Google Calendar</option>
                   <option value="tasks">Folio tasks</option>

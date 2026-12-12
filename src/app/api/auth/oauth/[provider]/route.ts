@@ -4,6 +4,7 @@ import { db } from "@/db";
 import { authFlows } from "@/db/schema";
 import { allowAuthAttempt, currentUser, hashToken, safeDestination, sessionTokenHash } from "@/lib/auth";
 import { sealToken } from "@/lib/crypto";
+import { DESKTOP_FLOW_VERSION, FLOW_ID, OUTDATED_DESKTOP_MESSAGE } from "@/lib/desktop-handoff";
 import { appOrigin, isProviderConfigured, OAUTH_PROVIDERS, redirectUri, type OAuthProvider } from "@/lib/oauth";
 export const dynamic = "force-dynamic";
 export async function GET(request: Request, { params }: { params: Promise<{ provider: string }> }) {
@@ -18,6 +19,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ prov
   const linking = url.searchParams.get("link") === "1";
   const desktop = !linking && url.searchParams.get("desktop") === "1";
   const flowId = desktop ? (url.searchParams.get("flow") || "").trim() : "";
+  if (desktop && (url.searchParams.get("v") !== DESKTOP_FLOW_VERSION || !FLOW_ID.test(flowId))) return fail(OUTDATED_DESKTOP_MESSAGE);
   const user = linking ? await currentUser() : null;
   const sessionHash = linking ? await sessionTokenHash() : null;
   if (linking && (!user || !sessionHash)) return fail("Sign in before linking a provider.");
@@ -25,7 +27,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ prov
   const browser = randomBytes(32).toString("base64url");
   const verifier = randomBytes(32).toString("base64url");
   const challenge = createHash("sha256").update(verifier).digest("base64url");
-  const returnTo = linking ? "/settings" : flowId ? `desktop:${flowId}` : safeDestination(url.searchParams.get("next"));
+  const returnTo = linking ? "/settings" : desktop ? `desktop:${flowId}` : safeDestination(url.searchParams.get("next"));
   await db.insert(authFlows).values({ stateHash: hashToken(state), browserHash: hashToken(browser), provider, verifierEnc: sealToken(verifier)!, returnTo, desktop, linkUserId: user?.id ?? null, linkSessionHash: sessionHash, expiresAt: new Date(Date.now() + 10 * 60_000) });
   (await cookies()).set("folio_oauth_browser", browser, { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/api/auth/oauth", maxAge: 600 });
   const config = OAUTH_PROVIDERS[provider];

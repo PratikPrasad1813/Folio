@@ -19,8 +19,14 @@
  *
  * Each mutation runs on its own SAVEPOINT inside the batch transaction: a
  * poison mutation is rejected without rolling back — or blocking — the rest
- * of the outbox. Transient infrastructure failures bubble up as HTTP 500 so
- * the client keeps the queue and retries later.
+ * of the outbox. Only failures that can never succeed (bad data, a missing
+ * parent row) are "rejected". Anything temporary — a deadlock, a lock or
+ * statement timeout, a dropped connection — bubbles up as an error response so
+ * the client keeps its queue and sends the batch again later.
+ *
+ * Edit times are the editing device's clock, so a timestamp more than a few
+ * minutes in the future is clamped (a fast clock must not lock a row against
+ * every later correct edit).
  */
 
 import { and, eq, lte, sql } from "drizzle-orm";
@@ -29,6 +35,7 @@ import { ensureSchema } from "@/db/migrate";
 import { ideas, milestones, projects, subtasks, tasks } from "@/db/schema";
 import { syncUser, unauthorized, corsJson, desktopCorsHeaders, desktopCorsPreflight } from "@/lib/sync-auth";
 import { apiFailure } from "@/lib/api-errors";
+import { clampSyncTimestamp, isPermanentSyncFailure, PermanentSyncError } from "@/lib/sync-safety";
 import {
   boundedInt,
   boundedText,
@@ -114,8 +121,8 @@ function prepare(mutation: unknown): PreparedMutation | { error: string } {
   const payload = raw.payload as unknown as Record<string, unknown>;
   if (typeof payload.id !== "string" || payload.id !== raw.entity_id) return { error: "Payload id mismatch." };
 
-  const updatedAt = new Date(updatedAtIso);
-  const createdAt = parseIsoTimestamp(payload.created_at) ?? updatedAtIso;
+  const updatedAt = clampSyncTimestamp(new Date(updatedAtIso));
+  const createdAt = parseIsoTimestamp(payload.created_at) ?? updatedAt.toISOString();
   const prepared: PreparedMutation = {
     id: raw.id,
     entityType,
@@ -372,33 +379,59 @@ async function softDeleteIdea(tx: Tx, userId: string, id: string, values: IdeaIn
   return rows.length > 0;
 }
 
+/**
+ * A child row may only point at a parent that belongs to the same account. A
+ * parent that does not exist yet is left to the database's foreign key, which
+ * rejects it as before; one that exists but belongs to someone else is refused here.
+ */
+async function assertParentIsMine(
+  tx: Tx,
+  userId: string,
+  parent: "projects" | "milestones" | "tasks",
+  id: string | null | undefined,
+): Promise<void> {
+  if (!id) return;
+  const [row] = parent === "projects"
+    ? await tx.select({ owner: projects.userId }).from(projects).where(eq(projects.id, id)).limit(1)
+    : parent === "milestones"
+      ? await tx.select({ owner: milestones.userId }).from(milestones).where(eq(milestones.id, id)).limit(1)
+      : await tx.select({ owner: tasks.userId }).from(tasks).where(eq(tasks.id, id)).limit(1);
+  if (row && row.owner !== userId) throw new PermanentSyncError("The parent item belongs to another account.");
+}
+
 /** Run one mutation on its own savepoint; false ⇒ LWW-skipped. Throws on DB errors. */
 async function applyMutation(tx: Tx, userId: string, mutation: PreparedMutation): Promise<boolean> {
   return tx.transaction(async (inner) => {
     const isDelete = mutation.operation === "DELETE";
+    if (mutation.task) {
+      await assertParentIsMine(inner, userId, "projects", mutation.task.projectId);
+      await assertParentIsMine(inner, userId, "milestones", mutation.task.milestoneId);
+    }
+    if (mutation.milestone) await assertParentIsMine(inner, userId, "projects", mutation.milestone.projectId);
+    if (mutation.subtask) await assertParentIsMine(inner, userId, "tasks", mutation.subtask.taskId);
     switch (mutation.entityType) {
       case "projects":
-        if (!mutation.project) throw new Error("Missing project payload.");
+        if (!mutation.project) throw new PermanentSyncError("Missing project payload.");
         return isDelete
           ? softDeleteProject(inner, userId, mutation.entityId, mutation.project, mutation.updatedAt)
           : upsertProject(inner, userId, mutation.project, mutation.updatedAt);
       case "tasks":
-        if (!mutation.task) throw new Error("Missing task payload.");
+        if (!mutation.task) throw new PermanentSyncError("Missing task payload.");
         return isDelete
           ? softDeleteTask(inner, userId, mutation.entityId, mutation.task, mutation.updatedAt)
           : upsertTask(inner, userId, mutation.task, mutation.updatedAt);
       case "milestones":
-        if (!mutation.milestone) throw new Error("Missing milestone payload.");
+        if (!mutation.milestone) throw new PermanentSyncError("Missing milestone payload.");
         return isDelete
           ? softDeleteMilestone(inner, userId, mutation.entityId, mutation.milestone, mutation.updatedAt)
           : upsertMilestone(inner, userId, mutation.milestone, mutation.updatedAt);
       case "subtasks":
-        if (!mutation.subtask) throw new Error("Missing subtask payload.");
+        if (!mutation.subtask) throw new PermanentSyncError("Missing subtask payload.");
         return isDelete
           ? softDeleteSubtask(inner, userId, mutation.entityId, mutation.subtask, mutation.updatedAt)
           : upsertSubtask(inner, userId, mutation.subtask, mutation.updatedAt);
       case "ideas":
-        if (!mutation.idea) throw new Error("Missing idea payload.");
+        if (!mutation.idea) throw new PermanentSyncError("Missing idea payload.");
         return isDelete
           ? softDeleteIdea(inner, userId, mutation.entityId, mutation.idea, mutation.updatedAt)
           : upsertIdea(inner, userId, mutation.idea, mutation.updatedAt);
@@ -469,6 +502,10 @@ async function handlePush(request: Request): Promise<Response> {
               results.push({ id: mutation.id, status: "skipped", reason: "Server copy is newer (Last-Write-Wins)." });
             }
           } catch (error) {
+            // A temporary failure (deadlock, timeout, lost connection) must not be
+            // reported as "rejected": the desktop would delete the edit. Re-throw so
+            // the whole batch answers with an error and is sent again later.
+            if (!isPermanentSyncFailure(error)) throw error;
             // Deterministic per-mutation failure (constraint, FK, shape): drop
             // it instead of letting it poison the whole outbox.
             console.error(`Sync push rejected mutation ${mutation.entityType}/${mutation.entityId}:`, error);

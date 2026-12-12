@@ -11,8 +11,11 @@
  *    (`incoming.updated_at >= existing.updated_at`) and soft deletes.
  *  - The engine then PULLs deltas from `/api/sync/pull?since=<ISO>` where
  *    `since` is the last authoritative `server_time` it has seen. The server
- *    returns every row owned by the user with `updated_at > since`, including
- *    tombstones (soft-deleted rows) so deletions propagate downstream.
+ *    returns every row owned by the user that the SERVER changed after `since`
+ *    (its own `server_modified_at` stamp, not the editing device's clock),
+ *    including tombstones (soft-deleted rows) so deletions propagate downstream.
+ *    Large workspaces arrive in pages: while `has_more` is true the engine asks
+ *    again with the new `server_time`.
  *
  * The wire format is the canonical snake_case row shape shared by the local
  * SQLite tables and the cloud Neon tables. Timestamps are ISO-8601 strings
@@ -159,7 +162,14 @@ export interface SyncActivity {
 }
 
 export interface SyncPullResponse {
+  /** Cursor to store as `last_pulled_at` (the server's own clock, never the device's). */
   server_time: string;
+  /**
+   * True when the answer was cut short because a kind of row hit the page size.
+   * The client stores `server_time` and asks again straight away until this is false.
+   * Older servers do not send it (treated as false).
+   */
+  has_more?: boolean;
   /** Rows changed since `since`, including tombstones. */
   changes: SyncEntityRows;
   /** Authoritative user profile (drives the local-first UI shell). */

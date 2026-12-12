@@ -1,0 +1,65 @@
+name: CI
+
+# Runs on every push to main and on every pull request, so a broken or unsafe change is caught
+# before it is merged. It never needs a secret and never deploys anything.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Generate Next.js types
+        run: npm run typegen
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Check the Vercel ignore file and the desktop settings
+        run: |
+          node scripts/check-vercelignore.mjs
+          node scripts/check-desktop-config.mjs
+
+      - name: Unit tests
+        run: npm run test:unit
+
+      - name: Offline desktop database tests
+        run: npm run test:desktop-sync
+
+      - name: Dependency check (fails on High or Critical in what ships to users)
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Build the website
+        run: npm run build
+
+      - name: Build the desktop bundle
+        env:
+          NEXT_PUBLIC_FOLIO_API_URL: ${{ vars.NEXT_PUBLIC_FOLIO_API_URL }}
+        run: npm run build:desktop

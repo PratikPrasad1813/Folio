@@ -1,128 +1,193 @@
 ================================================================================
-FOLIO DESKTOP WORKSPACE — SOFTWARE LICENSE, TERMS OF SERVICE & PRIVACY POLICY
+FOLIO DESKTOP WORKSPACE (V3.0 / 3.0.0)
+END USER LICENSE AGREEMENT, TERMS OF SERVICE & PRIVACY POLICY
 ================================================================================
-Last Updated: November 2026
-Copyright 2026 Pratik Prasad. Folio is open source software.
+Effective Date: December 12, 2026
+Copyright 2026 Pratik Prasad. Folio is open source software (Apache-2.0).
 
-PLEASE READ THIS AGREEMENT CAREFULLY BEFORE INSTALLING OR USING FOLIO DESKTOP.
-BY INSTALLING, COPYING, OR OTHERWISE USING FOLIO, YOU AGREE TO BE BOUND BY THE
-TERMS OF THIS AGREEMENT. IF YOU DO NOT AGREE, DO NOT INSTALL OR USE THE SOFTWARE.
-
---------------------------------------------------------------------------------
-1. SOFTWARE LICENSE (END USER LICENSE AGREEMENT)
---------------------------------------------------------------------------------
-Folio is free and open source software, licensed under the Apache License,
-Version 2.0 (the "License"). You may not use Folio except in compliance with the
-License. A copy of the License comes with the source code (LICENSE.txt) and is
-available at http://www.apache.org/licenses/LICENSE-2.0
-
-Under the License you may use, copy, modify and distribute Folio, including for
-commercial purposes, provided you keep the License and the NOTICE file with it
-and state any changes you made. Contributors give you a patent licence for their
-contributions, as described in section 3 of the License.
-
-Unless required by applicable law or agreed to in writing, Folio is distributed
-on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express
-or implied. See the License for the specific language governing permissions and
-limitations under the License.
+PLEASE READ THIS ENTIRE AGREEMENT CAREFULLY BEFORE INSTALLING, COPYING, OR
+USING FOLIO DESKTOP. BY INSTALLING, LAUNCHING, SIGNING IN TO, OR USING FOLIO
+DESKTOP, YOU AGREE TO BE BOUND BY THESE TERMS AND ALL STATED EXCEPTIONS. IF YOU
+DO NOT AGREE, DO NOT INSTALL OR USE THIS SOFTWARE.
 
 --------------------------------------------------------------------------------
-2. TERMS OF SERVICE
+1. SOFTWARE LICENSE (APACHE-2.0) & OPEN-SOURCE SEPARATION
 --------------------------------------------------------------------------------
-A THOUGHTFUL WORKSPACE. THOUGHTFULLY USED.
+Folio source code is licensed under the Apache License, Version 2.0 ("License").
+A copy is included in LICENSE.txt and at:
+  http://www.apache.org/licenses/LICENSE-2.0
 
-By creating an account or using Folio Desktop, you agree to the following terms
-for this version of the service:
+Bundled fonts (Instrument Serif, DM Sans) remain under the SIL Open Font License
+1.1 (OFL), and third-party npm and Rust/Cargo crates remain under their own
+licenses (see NOTICE).
 
-A. YOUR ACCOUNT AND YOUR WORK
-Use an account you own and keep its sign-in credentials secure. You remain
-responsible for the content you create, upload, or ask the assistant to save.
-Only connect Calendar or sign-in identities you control. Do not attempt to access
-another person's workspace.
-
-B. ACCEPTABLE USE
-Do not use Folio for illegal activity, abuse, malicious code, credential theft,
-or attempts to bypass permissions and usage limits. Avoid storing unnecessary
-sensitive information. Automated misuse may be rate-limited.
-
-C. LOCAL AI AND ASSISTANT PREVIEW
-AI outputs can be incomplete or wrong. Review proposed actions, dates, and record
-selections before approving them. Browser-based and local AI requires compatible
-hardware; availability, model selection, and usage limits can change.
-
-D. THIRD-PARTY CONNECTIONS
-Google, GitHub, Calendar, hosting, database, and model services have their own
-terms. Folio cannot guarantee their availability. Calendar modifications can
-affect your real Google events; confirm changes carefully.
-
-E. AVAILABILITY, BACKUPS AND LOCAL STORAGE
-Folio Desktop stores your workspace in a local SQLite database on your device,
-enabling full offline functionality. Background sync occurs when an internet
-connection is available. Features may evolve. Keep independent backups of
-important work using the export option in Settings.
+EXPLICIT SEPARATION EXCEPTION:
+Your rights under Apache-2.0 apply to the source code and do not grant any right
+to uptime, support, cloud storage, or warranty on any hosted Folio service or
+compiled installer. If you point Folio Desktop at a self-hosted server (via the
+sync server override or a custom build), that deployment operator—not Pratik
+Prasad—is solely responsible for that server's database, encryption keys,
+security, backups, and privacy compliance.
 
 --------------------------------------------------------------------------------
-3. PRIVACY POLICY
+2. TERMS OF SERVICE & ALL EXPLICIT EXCEPTIONS
 --------------------------------------------------------------------------------
-YOUR WORK IS PERSONAL. HERE IS HOW WE HANDLE IT.
+A. ELIGIBILITY & SINGLE-USER WORKSPACE SCOPE
+You must be legally capable of forming a binding contract and meet the minimum
+digital-consent age in your jurisdiction (at least 13 years old, 16 in the EEA
+where applicable, or 18 in India unless acting with verifiable parental/guardian
+consent). Folio is a single-user personal workspace; it is not certified for
+enterprise multi-tenant compliance, HIPAA, PCI-DSS, SOC 2, or safety-critical
+operations.
 
-Folio is designed around a personal, device-isolated, and private workspace:
+B. DESKTOP AUTHENTICATION, SESSIONS & DEEP-LINK EXCEPTIONS
+1. Email/password sign-in communicates directly with the configured Folio API
+   over HTTPS and stores a 90-day Bearer token (max 20 active tokens per user)
+   in your local SQLite database (folio.db -> local_auth).
+2. Google and GitHub OAuth run in your system browser (never inside an embedded
+   webview) and require explicit confirmation of a 6-character match code on
+   /desktop-auth (5-minute single-use handoff) before launching folio://auth.
+3. EXCEPTIONS: Folio is not liable for compromised host operating systems,
+   local malware, unlocked user accounts, unencrypted disks, or your approval of
+   an unsolicited or fraudulent browser handoff prompt.
 
-A. YOUR ACCOUNT AND PROFILE
-Folio Desktop stores your display name, email address, sign-in provider
-identifiers, and the personal rhythm preferences you configure. Optional
-gender, country, and forms of address are used solely for your profile and
-greeting personalization, never for eligibility, tracking, or advertising.
+C. LOCAL SQLITE STORAGE, OFFLINE MODE & SYNC CONFLICT EXCEPTIONS
+1. Folio Desktop stores your workspace offline in local SQLite (folio.db) and
+   queues edits in an outbox table (sync_queue), pushing up to 200 mutations
+   per batch and pulling updates via a server clock cursor (server_modified_at).
+2. LAST-WRITE-WINS (LWW) EXCEPTION: Simultaneous or offline edits across
+   devices resolve via Last-Write-Wins (with client timestamps capped at +5 min
+   relative to server time). Newer edits or deletion tombstones permanently
+   overwrite or delete older edits without manual merge prompts. Folio is zero
+   percent liable for overwritten, reverted, or lost edits.
+3. ACCOUNT SWITCH & SIGN-OUT WIPE EXCEPTION: Signing out or signing in with a
+   different account immediately wipes local folio.db to prevent cross-account
+   leakage. Any unsynced local changes are permanently lost.
+4. OFFLINE LIMITATION EXCEPTION: Folio AI, Google Calendar sync, and server-side
+   reminder recalculation require internet connectivity and a valid session.
+   Offline desktop edits do not update server reminder timers automatically.
 
-B. YOUR WORKSPACE AND LOCAL DATA
-Projects, tasks, subtasks, milestones, ideas, notes, activity history, and
-saved filters are stored securely in local SQLite (folio.db) on your machine.
-When connected, data synchronizes privately over encrypted HTTPS/TLS with the
-Folio cloud backend. Backend requests are strictly scoped to the authenticated
-user ID.
+D. UNSIGNED INSTALLERS, OS SECURITY WARNINGS & EXIT WATCHDOG
+1. UNSIGNED BINARY EXCEPTION: V3.0 desktop installers (.exe, .msi, .dmg, .deb,
+   .AppImage) are NOT commercially code-signed or Apple-notarized. Windows
+   SmartScreen, macOS Gatekeeper, or antivirus software (e.g., McAfee, Norton,
+   Windows Defender) may show publisher warnings or block/quarantine files. You
+   are solely responsible for obtaining installers only from official GitHub
+   Releases and verifying SHA-256 checksums (SHA256SUMS-*.txt).
+2. EXIT WATCHDOG: To prevent hung background processes caused by antivirus file
+   locks on folio.db, Folio Desktop terminates itself 6 seconds after its main
+   window closes. Force termination or hardware power loss during disk writes
+   carries ordinary filesystem risk.
 
-C. DEVICE-ISOLATED SESSIONS
-Signing in on Folio Desktop authenticates only this desktop application using
-secure token-based Bearer authentication stored in your local application database.
-Your web browser sessions remain completely separate and independent.
+E. FOLIO AI (BYOK) & STRICT NON-RELIANCE EXCEPTIONS
+1. Bring-Your-Own-Key: Folio provides no central AI key and bills no AI usage.
+   You supply your own key for Anthropic, OpenAI, OpenRouter, or Google AI
+   Studio. Your provider's terms, rate limits, model changes, and ALL API
+   billing charges (including retries, repair passes, and reasoning tokens)
+   apply solely to you.
+2. KEY VAULT EXCEPTION: Saved AI keys are encrypted server-side with AES-256-GCM
+   (HKDF-SHA-256) using FOLIO_ENCRYPTION_KEY, but must be decrypted in server
+   memory to call your provider. Anyone controlling both the server database
+   and FOLIO_ENCRYPTION_KEY can access decrypted keys at runtime. Loss of
+   FOLIO_ENCRYPTION_KEY without rotation support makes saved keys unreadable.
+   Always configure provider-side spending caps and never enter passwords,
+   financial secrets, or regulated IDs into AI prompts.
+3. AI ACCURACY & APPROVAL EXCEPTION: AI plans and estimates are probabilistic
+   and may be wrong, incomplete, or destructive. You must review every action
+   plan before approving it. Approving a plan (especially deletions or calendar
+   writes) makes it your direct instruction.
+4. NO PROFESSIONAL ADVICE: Folio AI is NOT medical, legal, financial, tax,
+   engineering, mental-health, or emergency/safety advice.
 
-D. FOLIO AI AND PRIVACY
-Folio AI only routes prompts when explicitly requested by you, using your
-configured API key. Your API keys are kept on your device and are never shared
-across accounts. Do not include passwords or sensitive personal identification
-in AI prompts.
+F. GOOGLE CALENDAR & THIRD-PARTY EXCEPTIONS
+1. Calendar OAuth requests read-only scope (calendar.readonly) first and write
+   scope (calendar.events) only if you opt in. Folio has not completed Google's
+   OAuth verification review; Google may display an "unverified app" warning,
+   restrict test-user access (403), or revoke/limit access at any time.
+2. Write access modifies real Google Calendar events. Folio is not liable for
+   deleted/duplicated events, ETag conflicts, midnight/timezone boundary issues,
+   410 sync-token resets, or third-party outages (Google, GitHub, Vercel, Neon).
 
-E. DATA RETENTION AND DELETION
-You maintain full ownership of your data. You may export your workspace data at
-any time through Settings -> Account. You can delete individual items or your
-entire account directly from the Danger Zone in Settings, which permanently
-erases all records from both your local database and the server.
+G. REMINDERS & NOTIFICATIONS NON-GUARANTEE
+Reminders are best-effort conveniences only. Cron delays, quiet-hour deferrals,
+missed-window limits (12 hours), timezone edge cases, or offline desktop edits
+can delay or skip reminders. Never rely on Folio for critical deadlines, health,
+legal filings, or financial obligations.
 
-F. UNINSTALLING FOLIO DESKTOP
-Uninstalling Folio Desktop is always in your control:
+H. ACCEPTABLE USE, BACKUPS & ACCOUNT DELETION
+1. Do not use Folio for illegal acts, malware, credential theft, rate-limit or
+   Turnstile bypass, unauthorized access, or storing PCI-DSS, HIPAA PHI, or
+   classified government data.
+2. Folio is NOT a backup service. Export JSON backups regularly from Settings
+   -> Export workspace. Deleting your account in Settings -> Danger Zone wipes
+   all user-owned cloud tables in one atomic transaction and cannot be undone
+   (subject to provider backup aging schedules, external AI/Google copies, and
+   local device folio.db until cleared).
 
-  Windows — the uninstaller first closes a running Folio instance, removes the
-  application, its shortcuts and its registry entries, and then asks whether
-  you also want to delete your LOCAL workspace data. Choosing "No" keeps your
-  data for a future reinstall; choosing "Yes" permanently removes
-  %APPDATA%\com.folio.workspace (the folio.db local workspace database and
-  cached session) and the WebView2 profile under
-  %LOCALAPPDATA%\com.folio.workspace.
+--------------------------------------------------------------------------------
+3. PRIVACY POLICY SUMMARY (FULL POLICY AT /privacy)
+--------------------------------------------------------------------------------
+A. DATA COLLECTED & LOCAL/CLOUD STORAGE
+Folio stores your profile (name, email, provider ID, optional greeting/country/
+gender/timezone/preferences) and workspace data (projects, tasks, milestones,
+subtasks, ideas, filters, searches, notifications, AI conversations) in
+PostgreSQL (cloud) and locally in SQLite (folio.db) on your device. Note that
+folio.db on your device is stored under your OS user profile without separate
+app-level database encryption; protect your device with an OS password and full-
+disk encryption (BitLocker / FileVault / LUKS).
 
-  Linux — "apt remove folio" (or your package manager's equivalent) removes
-  the application while keeping your local data. "apt purge folio" removes
-  the application together with ~/.config/com.folio.workspace and
-  ~/.local/share/com.folio.workspace.
+B. AI & GOOGLE DATA TRANSFERS
+When you use Folio AI, your prompt, bounded conversation history, and a fresh
+workspace snapshot (including the next 7 days of Google Calendar events if
+connected) are sent to your chosen BYOK provider under that provider's terms.
+Google Calendar data follows the Google API Services User Data Policy (Limited
+Use) and is never sold or used for advertising.
 
-  macOS — drag Folio from Applications to the Trash to uninstall. Your local
-  data remains in ~/Library/Application Support/com.folio.workspace and may be
-  deleted from there at any time.
+C. UNINSTALLING FOLIO DESKTOP
+Uninstalling Folio Desktop never deletes your cloud account.
+  * Windows: Uninstaller closes running Folio instances, removes app files,
+    shortcuts, and registry entries, and prompts whether to delete local data
+    (%APPDATA%\com.folio.workspace and %LOCALAPPDATA%\com.folio.workspace).
+  * Linux: "apt remove folio" keeps ~/.config/com.folio.workspace and
+    ~/.local/share/com.folio.workspace; "apt purge folio" removes them.
+  * macOS: Drag Folio to Trash; local data remains in
+    ~/Library/Application Support/com.folio.workspace until manually deleted.
 
-Nothing is deleted silently: the local workspace data is only removed when you
-confirm it during uninstall (Windows), purge the package (Linux), or delete
-the data folder yourself (macOS).
+--------------------------------------------------------------------------------
+4. WARRANTY DISCLAIMER, LIABILITY CAP, INDEMNITY & GOVERNING LAW
+--------------------------------------------------------------------------------
+A. DISCLAIMER OF WARRANTIES:
+TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, FOLIO IS PROVIDED "AS IS",
+"AS AVAILABLE", AND "WITH ALL FAULTS", WITHOUT ANY WARRANTY OF ANY KIND,
+EXPRESS, IMPLIED, OR STATUTORY, INCLUDING MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE, NON-INFRINGEMENT, ACCURACY, DATA DURABILITY, SECURITY,
+VIRUS-FREE OPERATION, SYNC INTEGRITY, OR AI RELIABILITY.
 
+B. LIMITATION OF LIABILITY:
+TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, IN NO EVENT SHALL FOLIO,
+PRATIK PRASAD, OR ANY CONTRIBUTOR OR MAINTAINER BE LIABLE FOR ANY INDIRECT,
+INCIDENTAL, SPECIAL, CONSEQUENTIAL, EXEMPLARY, OR PUNITIVE DAMAGES (INCLUDING
+LOST DATA, LOST PROFITS, CALENDAR LOSS, DEVICE FAILURE, OR AI API CHARGES)
+ARISING FROM OR RELATING TO THIS SOFTWARE OR SERVICE, HOWEVER CAUSED AND UNDER
+ANY THEORY OF LIABILITY. AGGREGATE LIABILITY FOR ALL CLAIMS COMBINED IS CAPPED
+AT $0.00 USD (OR, WHERE A ZERO CAP IS UNENFORCEABLE BY MANDATORY LAW, THE
+LESSER OF FEES PAID BY YOU TO FOLIO IN THE PAST 12 MONTHS OR $10.00 USD /
+INR 850), EXCEPT WHERE LIABILITY CANNOT BE EXCLUDED BY MANDATORY STATUTE.
+
+C. INDEMNIFICATION:
+You agree to indemnify and hold harmless Pratik Prasad and Folio contributors
+from any claims, damages, fines, and legal costs arising from your content, AI
+prompts, calendar edits, violation of these Terms or law, or self-hosted use.
+
+D. GOVERNING LAW, PRE-SUIT NOTICE & CLASS WAIVER:
+Before filing any claim, you must provide written notice (see SECURITY.md) and
+allow 30 days for informal resolution. Governed by the laws of India, with
+exclusive venue in competent courts in India, subject to non-waivable local
+consumer laws. To the fullest extent permitted by law, you waive class or
+representative proceedings and agree any claim must be brought within 1 year.
+
+Full web Terms & Privacy: /terms and /privacy (or inside the GitHub repo).
 ================================================================================
-By continuing with the installation, you acknowledge that you have read,
-understood, and agree to the Folio License, Terms of Service, and Privacy Policy.
+By continuing with installation or using Folio Desktop, you acknowledge that you
+have read, understood, and agree to every term, disclaimer, and exception above.
 ================================================================================

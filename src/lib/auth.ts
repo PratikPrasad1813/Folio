@@ -8,6 +8,9 @@ import { db, DatabaseUnavailableError } from "@/db";
 import { authRateLimits, sessions, users } from "@/db/schema";
 import { ensureSchema } from "@/db/migrate";
 import { DEFAULT_PERSONAL, personalAddress } from "@/lib/personalization";
+import { bearerToken, clientIp } from "@/lib/request-origin";
+
+export { bearerToken, emailOrigin, requestOrigin, sameOrigin } from "@/lib/request-origin";
 
 // Compatible with the opaque folio_session and scrypt format in 8f0069e.
 const scryptAsync = promisify(scrypt);
@@ -38,18 +41,6 @@ export async function userFromToken(token: string | undefined): Promise<FolioUse
     .innerJoin(users, eq(sessions.userId, users.id))
     .where(and(eq(sessions.tokenHash, hashToken(token)), gt(sessions.expiresAt, new Date()))).limit(1);
   return row?.user ?? null;
-}
-
-/**
- * Extracts the session token from an `Authorization: Bearer <token>` header
- * (the desktop sync/Bearer transport), or null when the header is absent or
- * malformed. Shared by the web session resolver and the sync endpoints so
- * both transports validate tokens identically.
- */
-export function bearerToken(header: string | null | undefined): string | null {
-  if (!header) return null;
-  const match = /^Bearer\s+([A-Za-z0-9_-]+)$/i.exec(header.trim());
-  return match ? match[1] : null;
 }
 
 /**
@@ -125,10 +116,10 @@ export async function sessionTokenHash() {
 function cookieOptions(expires: Date) {
   return { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax" as const, path: "/", expires };
 }
-export async function createSession(userId: string) {
+export async function createSession(userId: string, lifetimeMs = SESSION_MS) {
   await destroySession(); // Never reuse a previous provider's browser session.
   const token = randomBytes(32).toString("hex");
-  const expiresAt = new Date(Date.now() + SESSION_MS);
+  const expiresAt = new Date(Date.now() + Math.min(lifetimeMs, SESSION_MS));
   await db.insert(sessions).values({ userId, tokenHash: hashToken(token), expiresAt });
   (await cookies()).set(SESSION_COOKIE, token, cookieOptions(expiresAt));
 }
@@ -167,48 +158,6 @@ export function publicUser(user: FolioUser) {
     hasPassword: Boolean(user.passwordHash),
   };
 }
-export function requestOrigin(request: Request) {
-  const configured = process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL;
-  if (configured) return new URL(configured).origin;
-  const url = new URL(request.url);
-  const host = request.headers.get("host");
-  const protocol = request.headers.get("x-forwarded-proto") === "https" ? "https:" : url.protocol;
-  if (host && /^[a-zA-Z0-9.\-\[\]:]+$/.test(host)) return new URL(`${protocol}//${host}`).origin;
-  return url.origin;
-}
-export function sameOrigin(request: Request) {
-  // The desktop app signs in with an `Authorization: Bearer` token instead of
-  // a cookie, and its pages live on another origin (tauri.localhost), so the
-  // browser marks its requests "cross-site". That is safe to allow: a request
-  // that carries a Bearer token is authenticated by the token alone
-  // (`currentUser` never falls back to cookies when one is present), and a
-  // web page on another site cannot add an Authorization header without the
-  // server's explicit CORS approval, which only the Folio desktop origins get.
-  if (bearerToken(request.headers.get("authorization"))) return true;
-  if (request.headers.get("sec-fetch-site") === "cross-site") return false;
-  const origin = request.headers.get("origin");
-  if (!origin) return true; // SameSite cookies and JSON-only endpoints protect browser requests without Origin.
-  try {
-    const originUrl = new URL(origin);
-    const reqUrl = new URL(request.url);
-    const reqOrigin = requestOrigin(request);
-    const configuredUrl = reqOrigin ? new URL(reqOrigin) : null;
-    if (originUrl.origin === reqOrigin) return true;
-    if (originUrl.host === reqUrl.host) return true;
-    if (originUrl.host === request.headers.get("host")) return true;
-    if (
-      configuredUrl &&
-      ["localhost", "127.0.0.1"].includes(originUrl.hostname) &&
-      ["localhost", "127.0.0.1"].includes(configuredUrl.hostname) &&
-      originUrl.port === configuredUrl.port
-    ) {
-      return true;
-    }
-    return false;
-  } catch {
-    return false;
-  }
-}
 const WORKSPACE_DESTINATION = /^\/(overview|projects|tasks|ideas|calendar|ai|settings)(\/|\?|#|$)/;
 export function safeDestination(value: unknown): string {
   if (typeof value !== "string" || value.length > 500 || /[\\\u0000-\u0020]/.test(value) || !WORKSPACE_DESTINATION.test(value)) return "/overview";
@@ -222,15 +171,26 @@ export function requiresOnboarding(user: FolioUser): boolean { return !user.onbo
 
 // Shared database-backed limits work across serverless instances. The key contains no raw IP/email.
 export async function allowAuthAttempt(request: Request, purpose = "auth", subject = "") {
-  await ensureSchema();
-  const ip = request.headers.get("x-nf-client-connection-ip") || request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
   // Account-specific limits do not depend on a potentially spoofable client IP.
-  const key = hashToken(subject ? `${purpose}:account:${subject.toLowerCase()}` : `${purpose}:${ip}:`);
-  const resetAt = new Date(Date.now() + 15 * 60_000);
+  return allowRate(subject ? `${purpose}:account:${subject.toLowerCase()}` : `${purpose}:${clientIp(request)}:`, 20);
+}
+
+/** Counts one use of `name` and says whether it is still within `max` per window. */
+export async function allowRate(name: string, max: number, windowMs = 15 * 60_000) {
+  await ensureSchema();
+  const key = hashToken(name);
+  const resetAt = new Date(Date.now() + windowMs);
   const [row] = await db.insert(authRateLimits).values({ key, count: 1, resetAt })
     .onConflictDoUpdate({ target: authRateLimits.key, set: {
       count: sql`case when ${authRateLimits.resetAt} < now() then 1 else ${authRateLimits.count} + 1 end`,
       resetAt: sql`case when ${authRateLimits.resetAt} < now() then ${resetAt} else ${authRateLimits.resetAt} end`,
     } }).returning({ count: authRateLimits.count });
-  return row.count <= 20;
+  // Expired counters are useless; clear them out now and then so the table stays small.
+  if (Math.random() < 0.01) await db.delete(authRateLimits).where(sql`${authRateLimits.resetAt} < now() - interval '1 day'`).catch(() => {});
+  return row.count <= max;
+}
+
+/** A line in the server log for security-relevant events. Never passwords, tokens or full addresses. */
+export function securityLog(event: string, request: Request, account = "") {
+  console.warn(`[folio:security] ${event} ip=${hashToken(clientIp(request)).slice(0, 12)}${account ? ` account=${hashToken(account.toLowerCase()).slice(0, 12)}` : ""}`);
 }

@@ -3,9 +3,10 @@ import { cookies } from "next/headers";
 import { and, eq, gt } from "drizzle-orm";
 import { db } from "@/db";
 import { authFlows, desktopAuthHandoffs } from "@/db/schema";
-import { createSession, currentUser, hashToken, sessionTokenHash, signedInDestination } from "@/lib/auth";
+import { createSession, currentUser, emailOrigin, hashToken, sessionTokenHash, signedInDestination } from "@/lib/auth";
 import { openToken } from "@/lib/crypto";
-import { appOrigin, exchangeProviderCode, isProviderConfigured, resolveOAuthIdentity, type OAuthProvider } from "@/lib/oauth";
+import { pendingHandoff } from "@/lib/desktop-handoff";
+import { appOrigin, exchangeProviderCode, isProviderConfigured, resolveOAuthIdentity, SignInError, type OAuthProvider } from "@/lib/oauth";
 import { onAccountCreated, onProviderLinked } from "@/lib/account-events";
 export const dynamic = "force-dynamic";
 export async function GET(request: Request, { params }: { params: Promise<{ provider: string }> }) {
@@ -33,32 +34,34 @@ export async function GET(request: Request, { params }: { params: Promise<{ prov
     const identity = await exchangeProviderCode(provider, request, code, verifier);
     const user = await resolveOAuthIdentity(identity, flow.linkUserId);
     if (flow.linkUserId) {
-      await onProviderLinked({ user, provider, providerEmail: identity.email, appOrigin: origin });
+      await onProviderLinked({ user, provider, providerEmail: identity.email, appOrigin: emailOrigin(request) });
     } else {
       if (flow.desktop) {
-        const code = randomBytes(32).toString("hex");
-        const flowId = flow.returnTo.startsWith("desktop:") ? flow.returnTo.slice(8) : null;
+        const handoffCode = randomBytes(32).toString("hex");
+        const flowId = flow.returnTo.slice("desktop:".length);
+        // Not usable yet: the person has to approve it on the next page.
         await db.insert(desktopAuthHandoffs).values({
-          tokenHash: hashToken(code),
+          tokenHash: hashToken(handoffCode),
           userId: user.id,
-          destination: flowId ? `flow:${flowId}:${code}` : signedInDestination(user, flow.returnTo),
+          destination: pendingHandoff(flowId),
           expiresAt: new Date(Date.now() + 5 * 60_000),
         });
         if (!user.welcomeEmailSentAt && Date.now() - new Date(user.createdAt).getTime() < 60_000) {
-          await onAccountCreated({ user, appOrigin: origin });
+          await onAccountCreated({ user, appOrigin: emailOrigin(request) });
         }
         const redirectUrl = new URL(`${origin}/desktop-auth`);
-        redirectUrl.searchParams.set("code", code);
-        if (flowId) redirectUrl.searchParams.set("flow", flowId);
+        redirectUrl.searchParams.set("code", handoffCode);
         return Response.redirect(redirectUrl.toString(), 302);
       }
       await createSession(user.id);
       if (!user.welcomeEmailSentAt && Date.now() - new Date(user.createdAt).getTime() < 60_000) {
-        await onAccountCreated({ user, appOrigin: origin });
+        await onAccountCreated({ user, appOrigin: emailOrigin(request) });
       }
     }
     return Response.redirect(`${origin}${flow.linkUserId ? "/settings" : signedInDestination(user, flow.returnTo)}`, 302);
   } catch (error) {
-    return fail(error instanceof Error && /account|provider|email|workspace/i.test(error.message) ? error.message : "Sign-in could not be completed. Please try again.");
+    // Only messages written for people are shown; anything else stays in the server log.
+    if (!(error instanceof SignInError)) console.error("OAuth sign-in failed:", error instanceof Error ? error.name : "error");
+    return fail(error instanceof SignInError ? error.message : "Sign-in could not be completed. Please try again.");
   }
 }

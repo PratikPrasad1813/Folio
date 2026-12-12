@@ -84,3 +84,12 @@ header.topbar{ -webkit-app-region:drag; user-select:none }
 header.topbar button,header.topbar input,header.topbar a{ -webkit-app-region:no-drag }
 /* Keep the account badge next to the wordmark instead of stretching it across the sidebar. */
 .sidebar-brand{justify-content:flex-start;gap:0}.personal-label{margin-left:8px;margin-right:0}.sidebar-mobile-close{margin-left:auto}
+
+/* Demo workspace notice (see src/components/demo-banner.tsx) */
+.demo-banner{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:60;display:flex;align-items:center;gap:9px;max-width:calc(100vw - 32px);padding:8px 8px 8px 13px;border:1px solid var(--border);border-radius:999px;background:var(--surface);color:var(--text);font-size:11.5px;line-height:1.35;box-shadow:0 8px 28px -10px rgba(20,20,30,.28)}
+.demo-banner>svg{flex-shrink:0;color:var(--accent)}
+.demo-banner strong{font-weight:600}
+.demo-banner a{flex-shrink:0;padding:6px 12px;border-radius:999px;background:var(--accent);color:#fff;font-weight:600;white-space:nowrap}
+.demo-banner a:hover{filter:brightness(1.08)}
+[data-theme=dark] .demo-banner{background:#15161a;border-color:#2a2c33;color:#e9eaec}
+@media (max-width:640px){.demo-banner{bottom:72px;border-radius:14px;font-size:11px}.demo-banner>span{min-width:0}}

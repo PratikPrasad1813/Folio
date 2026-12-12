@@ -3,7 +3,8 @@ import { NextResponse } from "next/server";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { googleAccounts, googleCalendars, users } from "@/db/schema";
-import { currentUser, requestOrigin, type FolioUser } from "@/lib/auth";
+import { currentUser, emailOrigin, type FolioUser } from "@/lib/auth";
+import { isDemoUser } from "@/lib/demo-account";
 import { appOrigin, decodeIdToken, exchangeCode, googleConfig, isWriteGranted, listCalendars, redirectUri } from "@/lib/google";
 import { onGoogleCalendarConnected } from "@/lib/account-events";
 import { openToken, sealToken, verifyState } from "@/lib/crypto";
@@ -18,7 +19,7 @@ const COOKIE = "folio_google_oauth";
  * ends on a plain "return to Folio" page, because that browser has no Folio
  * session to show the calendar with.
  */
-function finish(request: Request, handoff: boolean, code: string, message: string) {
+function finish(request: Request, handoff: boolean, code: string, _message: string) {
   const origin = appOrigin(request);
   if (handoff) {
     // Only a fixed code travels in the address; the page words it itself.
@@ -29,7 +30,6 @@ function finish(request: Request, handoff: boolean, code: string, message: strin
   }
   const target = new URL("/calendar", origin);
   target.searchParams.set("google", code);
-  target.searchParams.set("message", message.slice(0, 200));
   return NextResponse.redirect(target);
 }
 
@@ -56,7 +56,8 @@ export async function GET(request: Request) {
     return NextResponse.redirect(new URL(`/login?next=${encodeURIComponent("/calendar")}`, appOrigin(request)));
   }
 
-  if (params.get("error")) return finish(request, handoff, "cancelled", params.get("error") === "access_denied" ? "You cancelled the Google Calendar connection." : `Google returned an error: ${params.get("error")}`);
+  if (isDemoUser(user)) return finish(request, handoff, "demo_account", "Google Calendar can be connected once you create a free account.");
+  if (params.get("error")) return finish(request, handoff, "cancelled", "Google Calendar was not connected.");
   const code = params.get("code");
   if (!code) return finish(request, handoff, "missing_code", "Google didn’t return an authorization code.");
   if (!stored || stored.state !== params.get("state")) return finish(request, handoff, "state_mismatch", "That connection request expired or didn’t come from Folio. Please try again.");
@@ -115,13 +116,13 @@ export async function GET(request: Request) {
         user,
         googleEmail: email,
         writeEnabled: values.writeEnabled,
-        appOrigin: requestOrigin(request),
+        appOrigin: emailOrigin(request),
       });
     }
 
     return finish(request, handoff, "connected", `${email} is now connected to Folio.`);
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Couldn’t complete the Google connection.";
-    return finish(request, handoff, "exchange_failed", message);
+    console.error("Google Calendar connection failed:", error instanceof Error ? error.name : "error");
+    return finish(request, handoff, "exchange_failed", "Couldn’t complete the Google connection.");
   }
 }

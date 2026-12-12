@@ -73,7 +73,7 @@ export async function GET(request: Request) {
         .select()
         .from(notifications)
         .where(whereClause)
-        .orderBy(desc(notifications.createdAt))
+        .orderBy(desc(notifications.createdAt), desc(notifications.id))
         .limit(limit + 1)
         .offset(offset),
       db

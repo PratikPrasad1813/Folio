@@ -32,7 +32,9 @@ export const sessions = pgTable("folio_sessions", {
   tokenHash: text("token_hash").notNull().unique(),
   userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
   expiresAt: timestamp("expires_at").notNull(),
-});
+}, (table) => [
+  index("folio_sessions_user_idx").on(table.userId),
+]);
 
 export const projects = pgTable("folio_projects", {
   id: uuid("id").defaultRandom().primaryKey(),
@@ -53,9 +55,14 @@ export const projects = pgTable("folio_projects", {
   // Local-first sync: tombstone timestamp. NULL while the row is alive; set
   // (together with updated_at) when a device pushes a DELETE mutation.
   deletedAt: timestamp("deleted_at"),
+  // Server-assigned change cursor for desktop sync. A database trigger (migration 0015)
+  // stamps it on every insert and update, so it always reflects when THIS server last
+  // changed the row. `updated_at` stays the client edit time used for Last-Write-Wins.
+  serverModifiedAt: timestamp("server_modified_at").default(sql`(clock_timestamp() AT TIME ZONE 'UTC')`).notNull(),
 }, (table) => [
   index("folio_projects_user_idx").on(table.userId),
   index("folio_projects_sync_idx").on(table.userId, table.updatedAt),
+  index("folio_projects_cursor_idx").on(table.userId, table.serverModifiedAt),
   index("folio_projects_filter_idx").on(table.userId, table.archived, table.status, table.dueDate),
   index("folio_projects_search_idx").using("gin", sql`to_tsvector('simple', ${table.name} || ' ' || ${table.description} || ' ' || ${table.category})`),
 ]);
@@ -74,9 +81,14 @@ export const milestones = pgTable("folio_milestones", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
   deletedAt: timestamp("deleted_at"),
+  // Server-assigned change cursor for desktop sync. A database trigger (migration 0015)
+  // stamps it on every insert and update, so it always reflects when THIS server last
+  // changed the row. `updated_at` stays the client edit time used for Last-Write-Wins.
+  serverModifiedAt: timestamp("server_modified_at").default(sql`(clock_timestamp() AT TIME ZONE 'UTC')`).notNull(),
 }, (table) => [
   index("folio_milestones_user_idx").on(table.userId),
   index("folio_milestones_project_idx").on(table.projectId),
+  index("folio_milestones_cursor_idx").on(table.userId, table.serverModifiedAt),
 ]);
 
 export const tasks = pgTable("folio_tasks", {
@@ -103,9 +115,14 @@ export const tasks = pgTable("folio_tasks", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
   deletedAt: timestamp("deleted_at"),
+  // Server-assigned change cursor for desktop sync. A database trigger (migration 0015)
+  // stamps it on every insert and update, so it always reflects when THIS server last
+  // changed the row. `updated_at` stays the client edit time used for Last-Write-Wins.
+  serverModifiedAt: timestamp("server_modified_at").default(sql`(clock_timestamp() AT TIME ZONE 'UTC')`).notNull(),
 }, (table) => [
   index("folio_tasks_user_idx").on(table.userId),
   index("folio_tasks_sync_idx").on(table.userId, table.updatedAt),
+  index("folio_tasks_cursor_idx").on(table.userId, table.serverModifiedAt),
   index("folio_tasks_filter_idx").on(table.userId, table.status, table.dueDate),
   index("folio_tasks_project_progress_idx").on(table.userId, table.projectId, table.completed),
   index("folio_tasks_search_idx").using("gin", sql`to_tsvector('simple', ${table.title} || ' ' || ${table.description} || ' ' || ${table.notes})`),
@@ -124,9 +141,14 @@ export const subtasks = pgTable("folio_subtasks", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
   deletedAt: timestamp("deleted_at"),
+  // Server-assigned change cursor for desktop sync. A database trigger (migration 0015)
+  // stamps it on every insert and update, so it always reflects when THIS server last
+  // changed the row. `updated_at` stays the client edit time used for Last-Write-Wins.
+  serverModifiedAt: timestamp("server_modified_at").default(sql`(clock_timestamp() AT TIME ZONE 'UTC')`).notNull(),
 }, (table) => [
   index("folio_subtasks_user_idx").on(table.userId),
   index("folio_subtasks_task_idx").on(table.taskId),
+  index("folio_subtasks_cursor_idx").on(table.userId, table.serverModifiedAt),
 ]);
 
 // --- Google Calendar integration -----------------------------------------
@@ -227,9 +249,14 @@ export const ideas = pgTable("folio_ideas", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
   deletedAt: timestamp("deleted_at"),
+  // Server-assigned change cursor for desktop sync. A database trigger (migration 0015)
+  // stamps it on every insert and update, so it always reflects when THIS server last
+  // changed the row. `updated_at` stays the client edit time used for Last-Write-Wins.
+  serverModifiedAt: timestamp("server_modified_at").default(sql`(clock_timestamp() AT TIME ZONE 'UTC')`).notNull(),
 }, (table) => [
   index("folio_ideas_user_idx").on(table.userId),
   index("folio_ideas_sync_idx").on(table.userId, table.updatedAt),
+  index("folio_ideas_cursor_idx").on(table.userId, table.serverModifiedAt),
   index("folio_ideas_search_idx").using("gin", sql`to_tsvector('simple', ${table.title} || ' ' || ${table.description} || ' ' || ${table.category})`),
 ]);
 
@@ -248,6 +275,7 @@ export const activities = pgTable("folio_activities", {
   index("folio_activities_user_idx").on(table.userId),
   index("folio_activities_project_idx").on(table.projectId),
   index("folio_activities_task_idx").on(table.taskId),
+  index("folio_activities_user_created_idx").on(table.userId, table.createdAt.desc()),
 ]);
 
 // --- Notifications & Reminders (Folio 2.0) --------------------------------

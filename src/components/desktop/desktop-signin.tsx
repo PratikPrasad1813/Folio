@@ -13,7 +13,7 @@
  *     provider's own page must not be embedded), then hand the session
  *     back through the one-time handoff exchange — either via the
  *     `folio://auth?code=` deep link or by polling `/api/auth/desktop/poll`
- *     (both paths converge in `desktopExchangeHandoffCode`).
+ *     after the person approves it in the browser.
  *   - Transparent server connection & offline resilience.
  */
 
@@ -23,7 +23,7 @@ import { Eye, EyeOff, HardDrive, Loader2, Scale, ShieldCheck } from "lucide-reac
 import {
   desktopSignInWithPassword,
   desktopSignUpWithPassword,
-  desktopExchangeHandoffCode,
+  forgetDesktopSignIn,
   desktopPollOAuth,
   isNetworkError,
   openDesktopOAuth,
@@ -58,16 +58,6 @@ function GithubMark() {
       <path d="M12 .6C5.7.6.6 5.7.6 12c0 5 3.3 9.3 7.8 10.8.6.1.8-.2.8-.5v-2c-3.2.7-3.9-1.4-3.9-1.4-.5-1.3-1.3-1.7-1.3-1.7-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.6 1.3 3.3 1 .1-.8.4-1.3.7-1.6-2.5-.3-5.2-1.3-5.2-5.7 0-1.2.4-2.3 1.2-3.1-.1-.3-.5-1.5.1-3 0 0 1-.3 3.1 1.2a11 11 0 0 1 5.8 0c2.2-1.5 3.1-1.2 3.1-1.2.6 1.5.2 2.7.1 3 .8.8 1.2 1.9 1.2 3.1 0 4.4-2.7 5.4-5.2 5.7.4.4.8 1 .8 2.1v3.1c0 .3.2.6.8.5A11.4 11.4 0 0 0 23.4 12C23.4 5.7 18.3.6 12 .6Z" />
     </svg>
   );
-}
-
-/** 48-hex flow id — matches /api/auth/desktop/poll's `^[a-zA-Z0-9_-]{16,64}$`. */
-function newOAuthFlowId(): string {
-  if (typeof crypto !== "undefined" && "getRandomValues" in crypto) {
-    const bytes = new Uint8Array(24);
-    crypto.getRandomValues(bytes);
-    return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
-  }
-  return `flow${Math.random().toString(16).slice(2).padEnd(16, "0")}${Date.now().toString(16)}`;
 }
 
 /** "folio-management-studio.vercel.app" from "https://folio-management-studio.vercel.app". */
@@ -115,6 +105,7 @@ export function DesktopSignIn({
   // "google" | "github" while the corresponding browser flow is in flight.
   const [oauthBusy, setOauthBusy] = useState<"google" | "github" | null>(null);
   const oauthCancelled = useRef(false);
+  const oauthStopped = useRef(false);
   const [submittedOnce, setSubmittedOnce] = useState(false);
 
   const emailValid =
@@ -163,48 +154,44 @@ export function DesktopSignIn({
     setError("");
     setNotice("");
     setOauthBusy(provider);
-    const flowId = newOAuthFlowId();
+    oauthStopped.current = false;
+    const label = provider === "google" ? "Google" : "GitHub";
 
+    let flow: { code: string; secret: string };
     try {
-      await openDesktopOAuth(provider, flowId);
+      flow = await openDesktopOAuth(provider);
     } catch (openError) {
       console.error("Could not open the browser for OAuth.", openError);
-      setError(`Could not open your browser for ${provider === "google" ? "Google" : "GitHub"} sign-in. Please continue with email instead.`);
+      setError(`Could not open your browser for ${label} sign-in. Please continue with email instead.`);
       setOauthBusy(null);
       return;
     }
 
     setNotice(
-      `Finish signing in with ${provider === "google" ? "Google" : "GitHub"} in your browser — Folio picks it up automatically. Only this desktop app will be signed in.`,
+      `Finish signing in with ${label} in your browser. When it asks, check that it shows the code ${flow.code}, then approve. Only this desktop app will be signed in.`,
     );
 
     const deadline = Date.now() + OAUTH_POLL_TIMEOUT_MS;
-    while (!oauthCancelled.current && Date.now() < deadline) {
+    while (!oauthCancelled.current && !oauthStopped.current && Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, OAUTH_POLL_INTERVAL_MS));
-      if (oauthCancelled.current) return;
-      const code = await desktopPollOAuth(flowId);
-      if (!code) continue;
-      try {
-        // Persists the session + emits folio:desktop-session; the gate
-        // immediately mounts the workspace (or first-run onboarding).
-        await desktopExchangeHandoffCode(code);
-      } catch (exchangeError) {
-        if (oauthCancelled.current) return;
-        if (isNetworkError(exchangeError)) {
-          setError("Network connection unavailable while completing sign-in. Please try again.");
-        } else {
-          setError(exchangeError instanceof Error ? exchangeError.message : "Could not complete the sign-in.");
-        }
-      }
-      if (!oauthCancelled.current) setOauthBusy(null);
-      return;
+      if (oauthCancelled.current || oauthStopped.current) return;
+      // Success saves the session and the gate opens the workspace (or first-run onboarding).
+      if (await desktopPollOAuth(flow.secret)) return;
     }
 
-    if (!oauthCancelled.current) {
+    if (!oauthCancelled.current && !oauthStopped.current) {
+      forgetDesktopSignIn();
       setOauthBusy(null);
       setNotice("");
       setError("The browser sign-in didn’t finish in time. Please try again or use email sign-in.");
     }
+  }
+
+  function stopWaiting() {
+    oauthStopped.current = true;
+    forgetDesktopSignIn();
+    setOauthBusy(null);
+    setNotice("");
   }
 
   async function handleSubmit(event: FormEvent) {
@@ -381,7 +368,12 @@ export function DesktopSignIn({
               </button>
             </div>
 
-            {notice && <div className="fd-alert is-notice" role="status">{notice}</div>}
+            {notice && (
+              <div className="fd-alert is-notice" role="status">
+                {notice}
+                {oauthBusy && <> <button type="button" className="fd-stop" onClick={stopWaiting}>Stop waiting</button></>}
+              </div>
+            )}
             {error && <div className="fd-alert is-error" role="alert">{error}</div>}
             {isOffline && (
               <div className="fd-alert is-warning" role="status">
@@ -487,6 +479,9 @@ export function DesktopSignIn({
                   <span>{mode === "login" ? "Sign in" : "Create account"}</span>
                 )}
               </button>
+              <p className="fd-legal">
+                By continuing, you agree to the Folio Desktop License (Apache-2.0), Terms of Service, and Privacy Policy.
+              </p>
             </form>
           </section>
         </div>
@@ -576,6 +571,7 @@ const desktopAuthStyles = `
 
 .fd-brand-foot { display: grid; gap: 10px; border-top: 1px solid var(--fd-line-on-ink); padding-top: 16px; max-width: 520px; }
 .fd-sync { display: flex; align-items: center; gap: 9px; font-size: 13px; color: var(--fd-on-ink-muted); min-width: 0; }
+.fd-stop { border: 0; padding: 0; background: none; font: inherit; color: inherit; text-decoration: underline; cursor: pointer; }
 .fd-sync-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fd-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: #7fd6a5; box-shadow: 0 0 0 3px rgba(127, 214, 165, 0.16); }
 .fd-dot.is-offline { background: #f0b44c; box-shadow: 0 0 0 3px rgba(240, 180, 76, 0.18); }
@@ -706,6 +702,7 @@ const desktopAuthStyles = `
 .fd-submit:hover:not(:disabled) { background: #3b3146; }
 .fd-submit:active:not(:disabled) { transform: translateY(1px); }
 .fd-submit:disabled { opacity: 0.65; cursor: not-allowed; }
+.fd-legal { margin: 4px 0 0; font-size: 11.5px; line-height: 1.5; color: var(--fd-muted); text-align: center; }
 
 .fd-tab:focus-visible, .fd-oauth-button:focus-visible, .fd-submit:focus-visible, .fd-eye:focus-visible { outline: 2px solid var(--fd-focus); outline-offset: 2px; }
 .fd-link:focus-visible, .fd-server-row button:focus-visible, .fd-server-row input:focus-visible { outline: 2px solid #d3c6f0; outline-offset: 2px; }

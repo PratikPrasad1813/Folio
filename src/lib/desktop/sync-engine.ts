@@ -82,6 +82,8 @@ export interface SyncStatus {
 
 export const SYNC_STATUS_EVENT = "folio:sync-status";
 export const SYNC_INTERVAL_MS = 60_000;
+/** A single sync cycle downloads at most this many pages (the next cycle continues). */
+const MAX_PULL_PAGES = 100;
 const PUSH_BATCH = 200;
 const PUSH_TIMEOUT_MS = 20_000;
 const PULL_TIMEOUT_MS = 30_000;
@@ -374,7 +376,25 @@ class DesktopSyncEngine {
     await clearLocalMetadata([META_KEYS.profileDirty, META_KEYS.profilePending]);
   }
 
+  /**
+   * Downloads everything the server changed since the last pull. A big workspace
+   * arrives in pages: while the server says `has_more`, ask again straight away
+   * from the cursor it handed back. The loop stops if the cursor stops moving.
+   */
   private async pullDeltas(session: { token: string; user: User }): Promise<{ changed: number }> {
+    let changed = 0;
+    for (let pageNumber = 0; pageNumber < MAX_PULL_PAGES; pageNumber += 1) {
+      const before = await getLocalMetadata(META_KEYS.lastPulledAt);
+      const page = await this.pullOnePage(session);
+      changed += page.changed;
+      if (!page.hasMore) break;
+      const after = await getLocalMetadata(META_KEYS.lastPulledAt);
+      if (!after || (before && after <= before)) break; // no progress: try again next cycle
+    }
+    return { changed };
+  }
+
+  private async pullOnePage(session: { token: string; user: User }): Promise<{ changed: number; hasMore: boolean }> {
     const since = await getLocalMetadata(META_KEYS.lastPulledAt);
     const query = since ? `?since=${encodeURIComponent(since)}` : "";
     const response = await this.syncRequest<SyncPullResponse & { error?: string }>(desktopApiUrl(`/api/sync/pull${query}`), { method: "GET" }, session.token);
@@ -423,7 +443,7 @@ class DesktopSyncEngine {
     await setCachedActivities(merged);
 
     await setLocalMetadata(META_KEYS.lastPulledAt, data.server_time);
-    return { changed };
+    return { changed, hasMore: data.has_more === true };
   }
 }
 

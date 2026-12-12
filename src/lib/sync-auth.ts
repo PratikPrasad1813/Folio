@@ -22,6 +22,7 @@ import { ensureSchema } from "@/db/migrate";
 import { sessions } from "@/db/schema";
 import { apiFailure } from "@/lib/api-errors";
 import { bearerToken, currentUser, hashToken, sameOrigin, userFromToken, type FolioUser } from "@/lib/auth";
+import { isAllowedDesktopOrigin } from "@/lib/request-origin";
 
 /** Desktop sessions are long-lived (90 days) — the shell stays signed in offline. */
 export const DESKTOP_SESSION_MS = 90 * 24 * 60 * 60 * 1000;
@@ -69,17 +70,7 @@ export function unauthorized(message = "Please sign in to sync your workspace.",
 /* CORS for the desktop shell                                          */
 /* ------------------------------------------------------------------ */
 
-/** Origins allowed to call the desktop/sync endpoints cross-origin. */
-const ALLOWED_DESKTOP_ORIGINS: RegExp[] = [
-  /^tauri:\/\/localhost$/i, // Tauri v2 custom protocol (macOS, Linux)
-  /^https?:\/\/tauri\.localhost$/i, // Tauri v2 on WebView2 (Windows)
-  /^https?:\/\/localhost(:\d+)?$/i, // local development (next dev)
-  /^https?:\/\/127\.0\.0\.1(:\d+)?$/i, // local development (next dev, alt host)
-];
-
-export function isAllowedDesktopOrigin(origin: string): boolean {
-  return ALLOWED_DESKTOP_ORIGINS.some((pattern) => pattern.test(origin));
-}
+export { isAllowedDesktopOrigin };
 
 /** CORS headers for `request`, empty when the caller is not a desktop shell. */
 export function desktopCorsHeaders(request: Request): Record<string, string> {

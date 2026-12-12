@@ -1,29 +1,39 @@
 import type { Metadata } from "next";
-import { redirect } from "next/navigation";
-import { currentUser } from "@/lib/auth";
+import { and, eq, gt, like } from "drizzle-orm";
+import { db } from "@/db";
+import { desktopAuthHandoffs, users } from "@/db/schema";
+import { ensureSchema } from "@/db/migrate";
+import { hashToken } from "@/lib/auth";
+import { FLOW_SECRET, matchCode } from "@/lib/desktop-handoff";
 import { DesktopHandoffClient } from "@/app/desktop-auth/handoff-client";
 
 export const dynamic = "force-dynamic";
 // The address of this page can hold a one-time sign-in code, so keep it out of search results and never
-// send it along as a referrer to other pages.
+// send it along as a referrer to other sites.
 export const metadata: Metadata = {
   title: "Signing in to Folio Desktop",
   robots: { index: false, follow: false },
-  referrer: "no-referrer",
+  referrer: "same-origin",
 };
 
-export default async function DesktopAuthPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ code?: string; flow?: string }>;
-}) {
-  const params = await searchParams;
-  if (params.code && /^[a-f0-9]{64}$/.test(params.code)) {
-    // Coming directly from desktop OAuth callback! No web session needed or created.
-    return <DesktopHandoffClient directCode={params.code} />;
-  }
+/** The sign-in that is waiting for this person's approval, if the code is still good. */
+async function pendingRequest(code: string) {
+  if (!FLOW_SECRET.test(code)) return null;
+  await ensureSchema();
+  const [row] = await db
+    .select({ destination: desktopAuthHandoffs.destination, name: users.name, email: users.email })
+    .from(desktopAuthHandoffs)
+    .innerJoin(users, eq(users.id, desktopAuthHandoffs.userId))
+    .where(and(
+      eq(desktopAuthHandoffs.tokenHash, hashToken(code)),
+      like(desktopAuthHandoffs.destination, "desktop:pending:%"),
+      gt(desktopAuthHandoffs.expiresAt, new Date()),
+    ))
+    .limit(1);
+  return row ? { code, name: row.name, email: row.email, match: matchCode(row.destination.slice("desktop:pending:".length)) } : null;
+}
 
-  const user = await currentUser();
-  if (!user) redirect("/login?next=/desktop-auth");
-  return <DesktopHandoffClient name={user.name} />;
+export default async function DesktopAuthPage({ searchParams }: { searchParams: Promise<{ code?: string }> }) {
+  const { code } = await searchParams;
+  return <DesktopHandoffClient request={code ? await pendingRequest(code) : null} />;
 }

@@ -70,7 +70,7 @@ const icons = ["layout", "smartphone", "pen", "code", "book", "megaphone", "hear
 
 function projectValues(data: Input, partial: boolean) {
   const v: Partial<typeof projects.$inferInsert> = {};
-  if (!partial || "name" in data) v.name = text(data.name, "project name", 100, true);
+  if (!partial || "name" in data) v.name = text(data.name, "project name", 200, true);
   if (!partial || "description" in data) v.description = text(data.description, "description", 4000);
   if (!partial || "category" in data) v.category = text(data.category ?? "Personal", "category", 50) || "Personal";
   if (!partial || "status" in data) v.status = choice(data.status, statuses, "Planning");
@@ -461,6 +461,8 @@ async function handleMilestones(method: Method, userId: string, id: string, data
   const values = await milestoneValues(data, true, userId);
   if (!Object.keys(values).length) throw new InputError("No changes to save.");
   values.updatedAt = new Date();
+  // Saving "completed" again must not move the original completion time.
+  if (values.completed === true && before.completed) values.completedAt = before.completedAt;
   const [item] = await db.update(milestones).set(values).where(condition).returning();
   if (!item) return { item, log: null, touch: [] };
   const toggled = typeof data.completed === "boolean" && before.completed !== item.completed;

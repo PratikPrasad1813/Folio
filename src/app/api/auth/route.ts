@@ -2,8 +2,10 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { databaseOutage } from "@/lib/api-errors";
 import { users } from "@/db/schema";
-import { allowAuthAttempt, createSession, destroySession, requireUser, hashPassword, publicUser, requestOrigin, sameOrigin, signedInDestination, verifyPassword } from "@/lib/auth";
+import { allowAuthAttempt, allowRate, securityLog, createSession, destroySession, requireUser, hashPassword, publicUser, emailOrigin, sameOrigin, signedInDestination, verifyPassword } from "@/lib/auth";
 import { onAccountCreated } from "@/lib/account-events";
+import { CAPTCHA_FAILED_MESSAGE, CAPTCHA_REQUIRED_MESSAGE, turnstileConfig, verifyTurnstile } from "@/lib/turnstile";
+import { clientIp } from "@/lib/request-origin";
 export const dynamic = "force-dynamic";
 const DUMMY_HASH = "00000000000000000000000000000000:" + "0".repeat(128);
 export async function POST(request: Request) {
@@ -12,23 +14,42 @@ export async function POST(request: Request) {
     const body = await request.json();
     const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
     const password = typeof body.password === "string" ? body.password : "";
-    if (!await allowAuthAttempt(request, "credentials") || !await allowAuthAttempt(request, "credentials-email", email)) return Response.json({ error: "Too many attempts. Please try again in 15 minutes." }, { status: 429 });
+    if (!await allowAuthAttempt(request, "credentials") || !await allowAuthAttempt(request, "credentials-email", email)) {
+      securityLog("sign-in rate limit reached", request, email);
+      return Response.json({ error: "Too many attempts. Please try again in 15 minutes." }, { status: 429 });
+    }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) return Response.json({ error: "Please enter a valid email address." }, { status: 400 });
     if (password.length < 8 || password.length > 128) return Response.json({ error: "Use a password between 8 and 128 characters." }, { status: 400 });
     if (body.action === "register") {
       const name = typeof body.name === "string" ? body.name.trim().slice(0, 80) : "";
       if (!name) return Response.json({ error: "Please enter your name." }, { status: 400 });
+      // Creating accounts by email is the one thing bots do in bulk: cap it per visitor and, when
+      // the Cloudflare keys are set, require a passed "are you a person?" check.
+      if (!await allowRate(`signup:${clientIp(request)}`, 10, 60 * 60_000)) {
+        securityLog("sign-up rate limit reached", request);
+        return Response.json({ error: "Too many new accounts from this connection. Please try again in an hour." }, { status: 429 });
+      }
+      if (turnstileConfig()) {
+        if (typeof body.captchaToken !== "string" || !body.captchaToken) return Response.json({ error: CAPTCHA_REQUIRED_MESSAGE, captcha: true }, { status: 400 });
+        if (!await verifyTurnstile(body.captchaToken, clientIp(request))) {
+          securityLog("sign-up check failed", request);
+          return Response.json({ error: CAPTCHA_FAILED_MESSAGE, captcha: true }, { status: 400 });
+        }
+      }
       const passwordHash = await hashPassword(password);
       const [user] = await db.insert(users).values({ name, email, passwordHash, provider: "email" }).onConflictDoNothing({ target: users.email }).returning();
       if (!user) return Response.json({ error: "An account with this email already exists. Sign in or recover your account." }, { status: 409 });
       await createSession(user.id);
-      const { emailResult } = await onAccountCreated({ user, appOrigin: requestOrigin(request) });
+      const { emailResult } = await onAccountCreated({ user, appOrigin: emailOrigin(request) });
       return Response.json({ user: publicUser(user), destination: signedInDestination(user, body.next), welcomeEmailSent: emailResult.sent });
     }
     if (body.action !== "login") return Response.json({ error: "Unknown authentication action." }, { status: 400 });
     const [user] = await db.select().from(users).where(eq(users.email, email)).limit(1);
     const valid = await verifyPassword(password, user?.passwordHash || DUMMY_HASH);
-    if (!user || !user.passwordHash || !valid) return Response.json({ error: "That email and password don’t match. Try again or recover your account." }, { status: 401 });
+    if (!user || !user.passwordHash || !valid) {
+      securityLog("sign-in failed", request, email);
+      return Response.json({ error: "That email and password don’t match. Try again or recover your account." }, { status: 401 });
+    }
     await createSession(user.id);
     return Response.json({ user: publicUser(user), destination: signedInDestination(user, body.next) });
   } catch (error) {

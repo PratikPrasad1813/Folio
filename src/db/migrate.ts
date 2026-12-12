@@ -17,8 +17,13 @@ import { BASE_SCHEMA_STATEMENTS } from "@/db/base-schema";
 //      link). Its first entry references the base tables, so it can only run
 //      after layer 1.
 //
-// Both layers are idempotent, so this is safe on an empty database and on an
-// existing one. The Neon-managed `neon_auth` schema is never touched.
+// Both layers are safe to repeat: layer 1 uses IF NOT EXISTS, and layer 2 records
+// every applied migration in the journal, so each one runs exactly once. That
+// makes this safe on an empty database and on one Folio already manages. A
+// database whose Folio tables were built another way (for example with
+// `drizzle-kit push`) and that has no journal is not supported: the older
+// migration files assume their tables do not exist yet. The Neon-managed
+// `neon_auth` schema is never touched.
 
 const LOCK_KEY = 72_031_917;
 let migration: Promise<void> | null = null;

@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { and, eq, gt } from "drizzle-orm";
 import { db } from "@/db";
 import { passwordResets, sessions, users } from "@/db/schema";
-import { allowAuthAttempt, hashPassword, hashToken, requestOrigin, sameOrigin, type FolioUser } from "@/lib/auth";
+import { allowAuthAttempt, hashPassword, hashToken, emailOrigin, sameOrigin, type FolioUser } from "@/lib/auth";
 import { buildPasswordResetEmail } from "@/lib/email/templates";
 import { isEmailDeliveryConfigured, isRoutableEmail, sendRenderedEmail } from "@/lib/email/mailer";
 import { onPasswordChanged } from "@/lib/account-events";
@@ -14,9 +14,13 @@ export async function POST(request: Request) {
   try {
     const body = await request.json();
     if (!await allowAuthAttempt(request, "recovery")) return Response.json({ error: "Too many attempts. Please try again later." }, { status: 429 });
-    const origin = requestOrigin(request);
+    const origin = emailOrigin(request);
 
     if (body.action === "request") {
+      if (!origin) {
+        console.error("Recovery email not sent: set APP_URL to your site's address so email links point to it.");
+        return Response.json({ error: "Password recovery is temporarily unavailable. Please try again later." }, { status: 503 });
+      }
       if (!isEmailDeliveryConfigured()) {
         return Response.json({ error: "Password recovery is temporarily unavailable. Please try again later." }, { status: 503 });
       }

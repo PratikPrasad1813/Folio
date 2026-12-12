@@ -52,6 +52,7 @@ const EXCLUDED_PATHS = [
   "verify-email",
   "desktop-auth", // web-side pairing station, opened in the SYSTEM browser
   "google-connected", // "return to Folio" page shown in the system browser after Google Calendar consent
+  "google-confirm", // "which Folio account?" check shown in the system browser before Google
   // Marketing / informational surfaces (web-only).
   "docs",
   "download",
@@ -75,7 +76,13 @@ const EXCLUDED_PATHS = [
  * detects one, so the desktop build stashes it for a clean, warning-free
  * export. It is restored together with the routes above.
  */
-const EXCLUDED_SRC_FILES = ["src/proxy.ts"];
+const EXCLUDED_SRC_FILES = [
+  "src/proxy.ts",
+  // Server-only: it calls the Google Calendar route handlers directly, and those are
+  // stashed above. Only the web route src/app/api/ai/actions/route.ts imports it. Now that
+  // type errors are no longer ignored (V3.0), the build would otherwise stop on its imports.
+  "src/lib/folio-ai/action-executor.ts",
+];
 
 /**
  * Static-export-incompatible segment directives. Any route file that

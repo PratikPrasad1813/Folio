@@ -1,92 +1,571 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { PublicHeader, PublicFooter } from "@/components/public-site";
+import { PublicHeader, PublicFooter, GITHUB_REPO_URL } from "@/components/public-site";
 
 export const metadata: Metadata = {
-  title: "Privacy — Folio",
-  description: "How Folio handles your account, workspace, calendar connection, and AI data.",
+  title: "Privacy Policy — Folio V3.0",
+  description:
+    "Comprehensive Privacy Policy for Folio V3.0 detailing data collection, AES-256-GCM encryption, BYOK AI transfers, Google Calendar Limited Use, retention schedules, account deletion, and exceptions.",
 };
+
+const SECTIONS = [
+  ["scope", "1. Scope, Controller & Self-Hosting Exception"],
+  ["collection", "2. Information We Collect & Sources"],
+  ["use-bases", "3. How We Use Data & Legal Bases"],
+  ["ai-byok", "4. Folio AI, BYOK Keys & Third-Party Transfers"],
+  ["google-oauth", "5. Google Calendar, OAuth & Limited Use Policy"],
+  ["cookies-desktop", "6. Cookies, Local Storage, Desktop SQLite & Rate Limits"],
+  ["demo-turnstile", "7. Demo Workspace, Turnstile & Email Features"],
+  ["retention", "8. Data Retention & Expiry Schedule"],
+  ["deletion-export", "9. Data Export, Account Deletion & Exceptions"],
+  ["security", "10. Security Controls & Honest Limitations"],
+  ["rights", "11. Your Privacy Rights & Statutory Exceptions"],
+  ["international-children", "12. International Transfers, Children & Policy Updates"],
+] as const;
 
 export default function PrivacyPage() {
   return (
     <div className="public-site">
       <PublicHeader />
       <main className="lp-legal">
-        <span className="lp-eyebrow">THE IMPORTANT BITS</span>
-        <h1>Your work is personal.<br /><em>Here’s how we handle it.</em></h1>
+        <span className="lp-eyebrow">PRIVACY &amp; DATA GOVERNANCE · FOLIO V3.0</span>
+        <h1>
+          Your work is personal.
+          <br />
+          <em>Here&rsquo;s exactly how it&rsquo;s handled.</em>
+        </h1>
         <p className="legal-lead">
-          Folio is designed around a personal, signed-in workspace. This policy describes the features in this
-          version—not promises about certifications or services we don’t provide.
+          Folio is built around an account-scoped personal workspace with zero third-party
+          advertising trackers and zero data brokering. This Privacy Policy describes—precisely and
+          exhaustively, grounded in Folio V3.0&rsquo;s source code—what data is collected, how it
+          is encrypted and processed, when it leaves our servers, how long it is kept, and every
+          technical or legal exception that applies.
         </p>
-        <section>
-          <h2>Your account and profile</h2>
+
+        <div className="legal-meta" role="note" aria-label="Document metadata">
+          <span>
+            <strong>Version:</strong> Folio V3.0 (<code>3.0.0</code>)
+          </span>
+          <span>
+            <strong>Effective Date:</strong> December 12, 2026
+          </span>
+          <span>
+            <strong>Source Audit:</strong> <code>src/db/schema.ts</code> &amp;{" "}
+            <code>src/lib/*</code>
+          </span>
+          <span>
+            <strong>Companion Terms:</strong>{" "}
+            <Link href="/terms">Terms of Service</Link>
+          </span>
+        </div>
+
+        <nav className="legal-toc" aria-label="Table of contents">
+          <span className="legal-toc-title">TABLE OF CONTENTS</span>
+          <ol>
+            {SECTIONS.map(([id, title]) => (
+              <li key={id}>
+                <a href={`#${id}`}>{title.replace(/^\d+\.\s*/, "")}</a>
+              </li>
+            ))}
+          </ol>
+        </nav>
+
+        <section id="scope">
+          <h2>1. Scope, Data Controller &amp; Self-Hosting Exception</h2>
           <p>
-            Folio stores your display name, email address, sign-in provider identifiers, and the preferences you
-            choose. Google and GitHub sign-in require a verified provider email. Optional gender, country, and forms
-            of address are used only for your profile and personalization, not for eligibility or access. You can edit
-            or clear optional answers in <Link href="/preferences">your preferences</Link>.
+            1.1 <strong>What This Policy Covers.</strong> This Privacy Policy governs personal
+            information processed through the official hosted Folio web service, APIs, Demo
+            Workspace, and Folio Desktop application (<code>com.folio.workspace</code>).
+          </p>
+          <p>
+            1.2 <strong>Hosted Service vs. Self-Hosted Deployment Exception.</strong> Folio&rsquo;s
+            source code is open source under the Apache License 2.0 at{" "}
+            <a href={GITHUB_REPO_URL} target="_blank" rel="noopener noreferrer">
+              github.com/PratikPrasad1813/FOLIO
+            </a>
+            . On the official hosted deployment, the project maintainer (Pratik Prasad) acts as the
+            primary service operator. <strong>Crucial Exception:</strong> If you use Folio on a
+            self-hosted server or third-party deployment operated by you, your employer, or another
+            entity, <strong>that deployment operator</strong> is the independent data controller
+            responsible for its PostgreSQL database, <code>FOLIO_ENCRYPTION_KEY</code>, OAuth
+            clients, SMTP relay, backups, logs, and privacy notices. We have no access to, control
+            over, or liability for data processed on self-hosted instances.
+          </p>
+          <p>
+            1.3 <strong>No Sale &amp; No Behavioral Advertising.</strong> Folio does not sell,
+            rent, or trade your personal information or workspace content, and does not embed
+            third-party advertising pixels, cross-site tracking SDKs, or ad-targeting cookies.
           </p>
         </section>
-        <section>
-          <h2>Your workspace and conversations</h2>
+
+        <section id="collection">
+          <h2>2. Information We Collect &amp; Sources</h2>
           <p>
-            Projects, tasks, ideas, activity, notification preferences, search history, saved filters, and Folio AI
-            conversations are stored in the deployment’s PostgreSQL database. Backend requests are scoped to the
-            signed-in user. Settings offers a JSON export of workspace data. The landing page uses a dedicated
-            synthetic example workspace—not private user captures.
+            2.1 <strong>Account &amp; Profile Information.</strong> When you create an account or
+            update <Link href="/preferences">your preferences</Link>, Folio stores:
+          </p>
+          <ul>
+            <li>
+              <strong>Required Identity Fields:</strong> Display name (up to 80 characters),
+              normalized email address (up to 254 characters), authentication provider identifier (
+              <code>email</code>, <code>google</code>, <code>github</code>, or <code>demo</code>),
+              and—for email accounts—a memory-hard <code>scrypt</code> password hash (per-user
+              random 16-byte salt + 64-byte derived key; plaintext passwords are never stored).
+            </li>
+            <li>
+              <strong>OAuth Provider Metadata:</strong> Verified email status and provider subject
+              IDs from Google (<code>openid email profile</code>) or GitHub (authenticated user ID
+              and verified email list).
+            </li>
+            <li>
+              <strong>Optional Personalization Fields:</strong> Preferred greeting/address mode,
+              optional gender (self-described or selected), optional country, timezone, locale,
+              date/time formatting, week-start day, weekly task goal, task density, theme preference,
+              work-use categories, and Folio AI persona settings (assistant name, presentation, and
+              tone). Optional demographic fields are used solely to personalize your interface and
+              never affect eligibility, pricing, or access.
+            </li>
+          </ul>
+          <p>
+            2.2 <strong>Workspace &amp; Activity Content.</strong> Folio stores the content you
+            create or import: projects, milestones, tasks, subtasks, labels, notes, ideas, activity
+            history, notification preferences, notification delivery records, up to 8 recent search
+            queries, up to 30 saved filters per page, and Folio AI conversation threads and message
+            histories. All database queries enforce authenticated <code>userId</code> ownership.
+          </p>
+          <p>
+            2.3 <strong>Technical, Security &amp; Abuse-Prevention Telemetry.</strong> To protect
+            the service from brute-force attacks, CSRF, and automated abuse, Folio processes request
+            origins, HTTP security signals, and visitor IP addresses (derived from Vercel&rsquo;s{" "}
+            <code>x-real-ip</code> or configured <code>FOLIO_TRUSTED_PROXY_HOPS</code>).{" "}
+            <strong>Privacy Minimization:</strong> Rate-limit buckets (<code>auth_rate_limits</code>
+            ) and server security log lines (<code>[folio:security]</code>) store{" "}
+            <strong>SHA-256 hashed</strong> (and in logs, truncated 12-character hex prefix) forms
+            of IP/account keys rather than raw IP addresses or raw passwords. Underlying hosting
+            infrastructure (such as Vercel edge logs or reverse proxies) may separately record
+            standard HTTP access metadata under their own policies.
+          </p>
+          <p>
+            2.4 <strong>Public Landing Page Exception.</strong> Screenshots, showcase panels, and
+            product tour videos on the public home page use a dedicated synthetic example workspace
+            (e.g., &ldquo;Aarav Sharma&rdquo;) and never display private user data.
           </p>
         </section>
-        <section>
-          <h2>Folio AI and your AI provider</h2>
+
+        <section id="use-bases">
+          <h2>3. How We Use Data &amp; Legal Bases</h2>
           <p>
-            Folio AI sends your prompt, the recent conversation, and a snapshot of your workspace (your projects,
-            milestones, open tasks, ideas and, if you connected Google Calendar, the next week of events) to the AI
-            provider you connect with your own API key for inference. Your provider processes that information under
-            its own terms and data-use settings. Do not put passwords, API keys, government identifiers, or other
-            unnecessary sensitive details into AI prompts. Your API key is saved on Folio’s server in encrypted form
-            (AES-256-GCM, tied to your account) and is never sent back to your browser or app: only its last four
-            characters are shown. It is opened only to send your own requests to your provider, it is not shared with
-            other accounts, and you can remove it at any time in AI Settings. Deleting your account deletes it too.
+            Where data-protection frameworks such as the GDPR, UK GDPR, India&rsquo;s Digital
+            Personal Data Protection Act (DPDP Act), or CCPA/CPRA apply, Folio processes personal
+            data solely under the following legal bases and purposes:
+          </p>
+          <ul>
+            <li>
+              <strong>Performance of Service / Contract:</strong> Authenticating your web or desktop
+              sessions, persisting and syncing your workspace across devices, executing search and
+              filters, generating notifications/reminders, and exporting or deleting your data.
+            </li>
+            <li>
+              <strong>Explicit Consent / User Direction:</strong> Connecting optional Google
+              Calendar scopes, enabling Calendar event writes, sending prompts and workspace
+              snapshots to your chosen BYOK AI provider, and saving optional profile fields (such
+              as gender or country). You may withdraw consent at any time by clearing optional
+              fields, removing your AI key, disconnecting Google Calendar, or deleting your account.
+            </li>
+            <li>
+              <strong>Legitimate Interests &amp; Security:</strong> Rate limiting, CSRF/same-origin
+              enforcement, Cloudflare Turnstile bot verification, debugging server failures without
+              exposing secrets, and enforcing our <Link href="/terms">Terms of Service</Link>.
+            </li>
+            <li>
+              <strong>Legal Obligations (Exception):</strong> Preserving or disclosing limited
+              records only if strictly compelled by a valid, binding court order, subpoena, or
+              applicable statutory mandate—to the extent technically available and not already
+              permanently erased.
+            </li>
+          </ul>
+        </section>
+
+        <section id="ai-byok">
+          <h2>4. Folio AI, BYOK Keys &amp; Third-Party Transfers</h2>
+          <p>
+            4.1 <strong>Bring-Your-Own-Key (BYOK) Data Flow.</strong> Folio ships no central AI
+            provider key. When you configure an API key in AI Settings (for{" "}
+            <strong>Anthropic</strong>, <strong>OpenAI</strong>, <strong>OpenRouter</strong>, or{" "}
+            <strong>Google AI Studio</strong>) and send a message in Folio AI, our authenticated
+            server route (<code>/api/ai/generate</code> or <code>/api/ai/plan</code>) transmits to
+            your chosen provider:
+          </p>
+          <ul>
+            <li>Your current prompt (capped at 8,000 characters);</li>
+            <li>
+              Up to 16 recent conversation messages (bounded to 24,000 context characters and within
+              a 32,000-token context / 40,000-token total request window); and
+            </li>
+            <li>
+              A live workspace snapshot read at request time: today&rsquo;s date/time in your
+              timezone, active projects and milestone progress, open tasks (overdue first) and
+              subtasks, recent weekly completions, ideas, daily workload counts, and—if Google
+              Calendar is connected—the next 7 days of calendar events.
+            </li>
+          </ul>
+          <p>
+            4.2 <strong>How Your API Key Is Encrypted &amp; Protected.</strong> Your API key is
+            sealed server-side using <strong>AES-256-GCM</strong> with a unique key derived via{" "}
+            <strong>HKDF-SHA-256</strong> from the server&rsquo;s{" "}
+            <code>FOLIO_ENCRYPTION_KEY</code> and a fresh random salt and IV, authenticated against
+            your user ID and provider ID. Only the last four characters (e.g.,{" "}
+            <code>••••••••ab12</code>) are displayed in the interface. The plaintext key is never
+            sent back to the browser or desktop client and is decrypted in server memory solely to
+            authorize your own requests. (Legacy keys saved locally in browsers prior to V1.8 are
+            migrated into the encrypted server vault and purged from browser storage upon opening
+            Folio AI.)
           </p>
           <p>
-            Folio does not count or limit your AI use. Your provider’s own rate limits and any billing enabled
-            for your own API key apply.
-            Folio action plans are proposals: workspace changes use the existing validation
-            and confirmation flow.
+            4.3 <strong>Critical BYOK Privacy Exceptions:</strong>
+          </p>
+          <ul>
+            <li>
+              <strong>Third-Party AI Processing:</strong> Inference is <strong>not</strong>{" "}
+              on-device or private to Folio&rsquo;s server. Your prompts and workspace snapshot leave
+              Folio and are processed by your selected AI provider under that provider&rsquo;s own
+              privacy policy, retention logs, safety monitoring, and API data-use terms.
+            </li>
+            <li>
+              <strong>Do Not Include Secrets in Prompts:</strong> Never paste passwords, government
+              IDs, bank/payment details, medical records, or third-party confidential data into AI
+              prompts.
+            </li>
+            <li>
+              <strong>Server Operator Decryption Capability:</strong> Because the server must decrypt
+              your API key to send requests to your provider, anyone controlling both the database
+              and <code>FOLIO_ENCRYPTION_KEY</code> can technically read it. Use provider spending
+              limits and revocable keys.
+            </li>
+            <li>
+              <strong>No Retrospective Deletion at AI Providers:</strong> Deleting a conversation or
+              your Folio account erases records from Folio&rsquo;s PostgreSQL database, but cannot
+              delete copies already transmitted to your external AI provider.
+            </li>
+          </ul>
+        </section>
+
+        <section id="google-oauth">
+          <h2>5. Google Calendar, OAuth &amp; Limited Use Policy</h2>
+          <p>
+            5.1 <strong>Separate Least-Privilege Scopes.</strong> Signing in with Google uses only{" "}
+            <code>openid email profile</code>. Connecting Google Calendar is a completely separate,
+            optional step that first requests read-only scope (
+            <code>https://www.googleapis.com/auth/calendar.readonly</code>) and requests event-write
+            scope (<code>https://www.googleapis.com/auth/calendar.events</code>) only if you
+            explicitly opt in. Folio never requests Gmail, Google Drive, Contacts, or your Google
+            password.
+          </p>
+          <p>
+            5.2 <strong>Token Encryption &amp; Bounded Mirror.</strong> OAuth flows use PKCE (S256)
+            and browser-bound state. Google refresh and access tokens are encrypted at rest with
+            AES-256-GCM in <code>folio_google_accounts</code>. Selected calendars and events (up to
+            a bounded 400-day initial history, tracked via incremental Google <code>syncToken</code>
+            ) are mirrored in PostgreSQL solely to display your schedule alongside tasks, include
+            upcoming week context when you invoke Folio AI, and create/update events you request.
+          </p>
+          <p>
+            5.3 <strong>Google API Services User Data Policy (Limited Use).</strong> Folio&rsquo;s
+            use and transfer to any other app of information received from Google APIs adheres to
+            the{" "}
+            <a
+              href="https://developers.google.com/terms/api-services-user-data-policy"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Google API Services User Data Policy
+            </a>
+            , including the Limited Use requirements:
+          </p>
+          <ul>
+            <li>
+              Google Calendar data is used strictly to provide or improve user-facing workspace and
+              calendar features visible in Folio.
+            </li>
+            <li>
+              Google data is never transferred or sold to data brokers, advertisers, or third parties,
+              except to your own explicitly configured BYOK AI provider when you ask Folio AI to
+              inspect your upcoming 7-day schedule, or as required for security/legal compliance.
+            </li>
+            <li>
+              Human access to Google data does not occur unless you affirmatively request support
+              debugging, or it is strictly necessary for security investigation or legal compliance.
+            </li>
+          </ul>
+          <p>
+            5.4 <strong>Disconnection &amp; Google-Side Revocation Exceptions.</strong> Disconnecting
+            in <strong>Settings → Integrations</strong> deletes Folio&rsquo;s stored Google account
+            record, encrypted tokens, and mirrored events, and attempts best-effort token revocation
+            with Google—without deleting real events in your Google Calendar. You may also revoke
+            access anytime at{" "}
+            <a
+              href="https://myaccount.google.com/permissions"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              myaccount.google.com/permissions
+            </a>
+            .
           </p>
         </section>
-        <section>
-          <h2>Authentication and cookies</h2>
+
+        <section id="cookies-desktop">
+          <h2>6. Cookies, Local Storage, Desktop SQLite &amp; Rate Limits</h2>
           <p>
-            Folio uses an HTTP-only, SameSite session cookie and single-use OAuth state with PKCE. HTTPS deployments
-            use Secure cookies. Sessions expire after 30 days and can renew while active. Logging out revokes the
-            current server session. Local storage remembers the visual theme and existing view preferences. Rate-limit
-            records use hashed request identifiers and limited expiry windows.
+            6.1 <strong>Strictly Necessary Cookies Only.</strong> Folio sets no advertising or
+            analytics cookies. Web authentication uses an opaque session cookie (
+            <code>folio_session</code>) marked <code>HttpOnly</code>, <code>SameSite=Lax</code>,
+            path <code>/</code>, and <code>Secure</code> in HTTPS/production environments. Only its
+            SHA-256 hash is persisted in PostgreSQL (<code>folio_sessions</code>). OAuth flows also
+            set short-lived <code>HttpOnly</code> browser-binding state cookies.
+          </p>
+          <p>
+            6.2 <strong>Browser Local Storage.</strong> Your browser stores non-sensitive UI
+            settings locally—such as theme choice (<code>folio-theme</code>), view preferences, and
+            optional desktop API endpoint override (<code>folio.desktop.apiBase</code>).
+          </p>
+          <p>
+            6.3 <strong>Folio Desktop Local Storage &amp; Sync.</strong> Folio Desktop stores your
+            workspace mirror, profile cache, sync outbox (<code>sync_queue</code>), and Bearer
+            session token in a local SQLite database (<code>folio.db</code>) on your computer:
+          </p>
+          <ul>
+            <li>
+              <strong>Windows:</strong> <code>%APPDATA%\com.folio.workspace</code> (database and
+              session) and <code>%LOCALAPPDATA%\com.folio.workspace</code> (WebView2 profile).
+            </li>
+            <li>
+              <strong>Linux:</strong> <code>~/.config/com.folio.workspace</code> and{" "}
+              <code>~/.local/share/com.folio.workspace</code>.
+            </li>
+            <li>
+              <strong>macOS:</strong> <code>~/Library/Application Support/com.folio.workspace</code>.
+            </li>
+          </ul>
+          <p>
+            <strong>Exception:</strong> Because <code>folio.db</code> resides unencrypted on your
+            local filesystem under your OS user profile, anyone with administrative or physical
+            access to your unlocked OS user account (or unencrypted disk backups) could inspect local
+            data. We recommend full-disk encryption (BitLocker, FileVault, or LUKS) and an OS lock
+            screen. Uninstalling the app leaves local data intact unless you check the delete-data
+            option (Windows), run <code>apt purge</code> (Linux), or manually remove the folder
+            (macOS).
           </p>
         </section>
-        <section>
-          <h2>Google Calendar</h2>
+
+        <section id="demo-turnstile">
+          <h2>7. Demo Workspace, Turnstile &amp; Email Features</h2>
+          <ul>
+            <li>
+              <strong>Demo Workspace:</strong> Clicking &ldquo;Try the demo workspace&rdquo; creates
+              a temporary account (<code>demo-*@example.invalid</code>) with sample records and no
+              real email or password. It signs out and is permanently deleted automatically after{" "}
+              <strong>24 hours</strong>. Do not store personal or sensitive information in a Demo
+              Workspace.
+            </li>
+            <li>
+              <strong>Cloudflare Turnstile (Optional):</strong> Where the deployment operator sets{" "}
+              <code>TURNSTILE_SITE_KEY</code> and <code>TURNSTILE_SECRET_KEY</code>, Cloudflare
+              Turnstile runs on <code>/signup</code> to distinguish people from automated bots.
+              Turnstile evaluates browser signals and your IP address directly under Cloudflare&rsquo;s
+              Privacy Policy.
+            </li>
+            <li>
+              <strong>Email Features (Optional):</strong> On deployments where SMTP and{" "}
+              <code>NEXT_PUBLIC_EMAIL_FEATURES_ENABLED</code> are active, Folio transmits
+              transactional emails (welcome, email verification, password reset, security notices)
+              through the configured SMTP provider (e.g., Resend) using your name and email address.
+              When unconfigured or disabled, no outbound emails are sent.
+            </li>
+          </ul>
+        </section>
+
+        <section id="retention">
+          <h2>8. Data Retention &amp; Expiry Schedule</h2>
           <p>
-            Calendar access is separate from signing in with Google. You choose which calendars to display, and write
-            access is optional. Calendar credentials are retained server-side with the existing encrypted-token
-            storage. Disconnecting in Settings removes the stored Calendar account and event mirror, without deleting
-            events in Google Calendar.
+            Folio retains personal and security records according to the concrete lifetimes below,
+            subject to the deletion and backup exceptions in Section 9:
+          </p>
+          <div className="legal-table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Data Category</th>
+                  <th>Storage Location</th>
+                  <th>Retention / Expiry Rule</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Account, Profile &amp; Workspace Content</td>
+                  <td>PostgreSQL (<code>folio_*</code> tables)</td>
+                  <td>Retained until you delete individual items or delete your account.</td>
+                </tr>
+                <tr>
+                  <td>Web Session Tokens</td>
+                  <td><code>folio_sessions</code> (SHA-256) &amp; cookie</td>
+                  <td>7 days (renewable while active); deleted immediately on sign-out or account deletion.</td>
+                </tr>
+                <tr>
+                  <td>Desktop Bearer Tokens</td>
+                  <td><code>folio_sessions</code> &amp; local SQLite</td>
+                  <td>90 days (max 20 tokens/user; oldest evicted); wiped locally on sign-out or account switch.</td>
+                </tr>
+                <tr>
+                  <td>Desktop OAuth Handoff Codes</td>
+                  <td><code>desktop_auth_handoffs</code> (hashed)</td>
+                  <td>5 minutes, single-use (deleted atomically upon exchange or decline).</td>
+                </tr>
+                <tr>
+                  <td>OAuth PKCE Flows</td>
+                  <td><code>auth_flows</code> (hashed/encrypted)</td>
+                  <td>10 minutes, single-use (consumed atomically on callback).</td>
+                </tr>
+                <tr>
+                  <td>Password Reset / Email Verification</td>
+                  <td><code>password_resets</code> / <code>email_verifications</code></td>
+                  <td>30 minutes (password reset); 24 hours (email verification); single-use.</td>
+                </tr>
+                <tr>
+                  <td>Demo Workspace Accounts</td>
+                  <td>PostgreSQL (<code>provider = &quot;demo&quot;</code>)</td>
+                  <td>Maximum 24 hours, then automatically erased by scheduled cleanup.</td>
+                </tr>
+                <tr>
+                  <td>Hashed Rate-Limit Counters</td>
+                  <td><code>auth_rate_limits</code></td>
+                  <td>15-minute or 1-hour windows; expired rows pruned automatically after ~1 day.</td>
+                </tr>
+                <tr>
+                  <td>Desktop Local Database</td>
+                  <td><code>folio.db</code> on your device</td>
+                  <td>Until sign-out, account switch, or explicit local data purge/deletion.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="deletion-export">
+          <h2>9. Data Export, Account Deletion &amp; Exceptions</h2>
+          <p>
+            9.1 <strong>Self-Service Export.</strong> You can download a JSON snapshot of your
+            workspace data (<code>folio-workspace-YYYY-MM-DD.json</code>) at any time from{" "}
+            <strong>Settings → Export workspace</strong>. On Folio Desktop, your workspace mirror is
+            also stored locally in <code>folio.db</code>.
+          </p>
+          <p>
+            9.2 <strong>Self-Service Permanent Account Deletion.</strong> You can permanently erase
+            your account at any time in <strong>Settings → Danger Zone → Delete account</strong>.
+            After re-entering your password (if set) and typing your email or &ldquo;delete my
+            account&rdquo;, <code>DELETE /api/account</code> revokes your Google Calendar refresh
+            token on a best-effort basis, deletes every user-owned record across all workspace,
+            calendar, notification, filter, search, AI conversation, AI key, OAuth identity, and
+            session tables inside a single atomic PostgreSQL transaction, and clears your active
+            session cookie.
+          </p>
+          <p>
+            9.3 <strong>Deletion &amp; Retention Exceptions:</strong>
+          </p>
+          <ul>
+            <li>
+              <strong>Infrastructure Provider Backups &amp; Logs:</strong> Automated point-in-time
+              database backups, write-ahead logs, and edge/HTTP logs held by underlying hosting or
+              PostgreSQL providers (e.g., Vercel, Neon) are not modified immediately by{" "}
+              <code>DELETE /api/account</code> and instead age out automatically on each
+              infrastructure provider&rsquo;s fixed retention cycle.
+            </li>
+            <li>
+              <strong>Shared Security Rate-Limit Hashes:</strong> Ephemeral, one-way hashed
+              rate-limit counters (<code>auth_rate_limits</code>) are shared across requests and are
+              not user-linked; they expire automatically on their short TTL.
+            </li>
+            <li>
+              <strong>External Providers &amp; Offline Devices:</strong> Deletion in Folio cannot
+              erase prompts previously transmitted to your BYOK AI provider, events already synced
+              to Google Calendar, or cached data inside an offline Folio Desktop installation until
+              that device next connects (receiving 401/sign-out) or you clear its local folder.
+            </li>
+          </ul>
+        </section>
+
+        <section id="security">
+          <h2>10. Security Controls &amp; Honest Limitations</h2>
+          <p>
+            Folio implements defense-in-depth protections including HTTPS/TLS in production,{" "}
+            <code>scrypt</code> password hashing, SHA-256 hashed session tokens, AES-256-GCM
+            encryption for stored Google tokens and BYOK AI keys, strict owner-scoped SQL
+            predicates, same-origin CSRF checks, Content-Security-Policy,{" "}
+            <code>X-Frame-Options: DENY</code>, HSTS, and dependency auditing.
+          </p>
+          <p>
+            <strong>Honest Security Exception:</strong> No software, network transmission, or cloud
+            database is 100% immune to vulnerabilities, zero-day exploits, misconfiguration, or
+            compromise of upstream providers. As stated in <Link href="/terms">our Terms</Link>,
+            Folio provides no absolute security guarantee. If you discover a security vulnerability,
+            please report it privately before public disclosure via{" "}
+            <a href="/.well-known/security.txt">/.well-known/security.txt</a> or{" "}
+            <a
+              href={`${GITHUB_REPO_URL}/security/advisories/new`}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              GitHub Security Advisories
+            </a>{" "}
+            per <code>SECURITY.md</code>.
           </p>
         </section>
-        <section>
-          <h2>Third-party providers and retention</h2>
+
+        <section id="rights">
+          <h2>11. Your Privacy Rights &amp; Statutory Exceptions</h2>
           <p>
-            Google, GitHub, the hosting provider, and the PostgreSQL provider process requests under their own
-            policies. Workspace records remain until removed through Folio or by the deployment administrator.
-            Current sessions can be revoked by signing out; Calendar access can be disconnected in Settings. This
-            version does not yet include a self-service account-deletion workflow.
+            Depending on your jurisdiction (including the EEA/UK under GDPR, India under the DPDP
+            Act, or California under CCPA/CPRA), you may have rights to access, export, correct,
+            restrict, or delete your personal data, and to withdraw consent without penalty. Most
+            rights can be exercised directly inside Folio (editing profile/preferences, removing AI
+            keys, disconnecting Google Calendar, exporting JSON in Settings, or deleting your
+            account in Danger Zone).
+          </p>
+          <p>
+            <strong>Statutory &amp; Practical Exceptions:</strong> Requests submitted outside the
+            in-app tools are subject to: (a) strict identity verification (we will never disclose or
+            erase data without verifiable proof of account ownership); (b) technical impossibility
+            where data is irreversibly anonymized/hashed (such as truncated log hashes) or hosted on
+            a third-party self-hosted server; (c) legal holds or mandatory retention obligations;
+            and (d) protection of other individuals&rsquo; rights and system security.
           </p>
         </section>
-        <section>
-          <h2>Keep sensitive information out of prompts</h2>
+
+        <section id="international-children">
+          <h2>12. International Transfers, Children &amp; Policy Updates</h2>
           <p>
-            No security system is infallible. For the terms governing this preview, read{" "}
-            <Link href="/terms">Terms of service</Link>.
+            12.1 <strong>International Data Transfers.</strong> Hosted infrastructure (such as
+            Vercel, Neon PostgreSQL, GitHub, Google, Cloudflare, and your chosen BYOK AI provider)
+            may process data in the United States, European Union, India, or other regions where
+            those providers operate data centers. By using the hosted Service or connecting external
+            providers, you acknowledge and consent to these cross-border transmissions subject to
+            applicable safeguards.
+          </p>
+          <p>
+            12.2 <strong>Children&rsquo;s Privacy Exception.</strong> Folio is not intended for
+            children under 13 (or the higher minimum digital consent age in your country, including
+            16 in applicable EEA member states or 18 in India without verifiable parental consent).
+            We do not knowingly collect personal data from children below that threshold. If we
+            learn an account belongs to an ineligible minor, we reserve the right to delete it
+            promptly.
+          </p>
+          <p>
+            12.3 <strong>Updates to This Policy.</strong> We may update this Privacy Policy to reflect
+            changes in Folio&rsquo;s architecture, providers, or legal requirements by updating this
+            page and its effective date. Continued use of Folio after an update takes effect
+            constitutes acknowledgment of the updated policy. Also read our{" "}
+            <Link href="/terms">Terms of Service</Link> and{" "}
+            <Link href="/docs/security">Authentication &amp; Security Docs</Link>.
           </p>
         </section>
       </main>

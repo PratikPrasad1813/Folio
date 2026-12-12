@@ -290,6 +290,14 @@ function createPool(connectionString: string = requireDatabaseUrl(), max: number
     console.warn("[folio:db] An idle database connection was closed; it will be replaced automatically:", error instanceof Error ? error.message : error);
   });
 
+  // Folio stores every timestamp as UTC. JavaScript writes UTC, but a column default such as
+  // now() uses the database session's own time zone, so a server set to another zone would
+  // store times hours off. Pinning each new connection to UTC keeps both sources identical.
+  // (If a connection pooler refuses SET, the connection simply keeps its own setting.)
+  created.on("connect", (client) => {
+    client.query("SET TIME ZONE 'UTC'").catch(() => {});
+  });
+
   const mutable = created as unknown as { query: (...args: unknown[]) => unknown; connect: (...args: unknown[]) => unknown };
   const rawQuery = mutable.query.bind(created);
   const rawConnect = mutable.connect.bind(created);

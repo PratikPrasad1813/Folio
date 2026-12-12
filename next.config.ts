@@ -32,11 +32,50 @@ const isVercel = process.env.VERCEL === "1";
 const vercelHost = process.env.VERCEL_ENV === "production" ? process.env.VERCEL_PROJECT_PRODUCTION_URL : process.env.VERCEL_URL;
 const inferredAppUrl = isVercel && !process.env.APP_URL && !process.env.NEXT_PUBLIC_APP_URL && vercelHost ? `https://${vercelHost}` : "";
 
+/**
+ * Security headers for the website (they apply to every page and API response).
+ *
+ * Content-Security-Policy: Next.js puts small inline scripts and styles in each page, so scripts
+ * and styles must allow 'unsafe-inline'. Everything else is locked down: no plugins, no other
+ * site can frame Folio, no <base> hijacking, and the browser may only talk to Folio itself
+ * (and to Cloudflare's Turnstile check on the sign-up page). Folio's own AI and Google calls are
+ * made by the server, never by the browser, so they need no entry here.
+ *
+ * Strict-Transport-Security is sent only in production, and without "includeSubDomains" so that
+ * a self-hosted copy on a sub-domain with no HTTPS of its own is never locked out.
+ */
+const isProduction = process.env.NODE_ENV === "production";
+const contentSecurityPolicy = [
+  "default-src 'self'",
+  `script-src 'self' 'unsafe-inline'${isProduction ? "" : " 'unsafe-eval'"} https://challenges.cloudflare.com`,
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob: https:",
+  "font-src 'self' data:",
+  "media-src 'self' blob:",
+  `connect-src 'self'${isProduction ? "" : " ws: wss:"} https://challenges.cloudflare.com`,
+  "frame-src 'self' https://challenges.cloudflare.com",
+  "worker-src 'self' blob:",
+  "manifest-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+  ...(isProduction ? ["upgrade-insecure-requests"] : []),
+].join("; ");
+
+const securityHeaders = [
+  { key: "Content-Security-Policy", value: contentSecurityPolicy },
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "X-Frame-Options", value: "DENY" },
+  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), interest-cohort=()" },
+  { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
+  ...(isProduction ? [{ key: "Strict-Transport-Security", value: "max-age=31536000" }] : []),
+];
+
 const nextConfig: NextConfig = {
-  typescript: {
-    ignoreBuildErrors: true,
-  },
   devIndicators: false,
+  poweredByHeader: false,
   ...(isDesktopBuild
     ? {
         output: "export" as const,
@@ -50,7 +89,7 @@ const nextConfig: NextConfig = {
         async headers() {
           return [
             { source: "/api/:path*", headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }, { key: "Cache-Control", value: "private, no-store" }] },
-            { source: "/:path*", headers: [{ key: "X-Content-Type-Options", value: "nosniff" }, { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" }] },
+            { source: "/:path*", headers: securityHeaders },
           ];
         },
       }),

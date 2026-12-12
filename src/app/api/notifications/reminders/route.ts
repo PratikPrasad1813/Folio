@@ -79,9 +79,13 @@ async function saveReminder(request: Request) {
     });
     return corsJson(request, { reminder });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Couldn’t save task reminder.";
-    const status = /not in your workspace/i.test(message) ? 404 : 400;
-    return corsJson(request, { error: message }, status);
+    // Only the few plain, expected problems are shown to the person; anything else
+    // (for example a database failure) is logged and answered with a calm message.
+    const message = error instanceof Error ? error.message : "";
+    if (/not in your workspace/i.test(message)) return corsJson(request, { error: "That task isn’t in your workspace." }, 404);
+    if (/^(Choose|Enter) a (valid )?custom reminder date and time\.$/.test(message)) return corsJson(request, { error: message }, 400);
+    console.error("Saving a task reminder failed:", error);
+    return apiFailure(error, "Couldn’t save that reminder right now. Please try again.", { headers: desktopCorsHeaders(request) });
   }
 }
 

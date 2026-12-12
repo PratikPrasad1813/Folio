@@ -1,4 +1,4 @@
-import { AuthenticationError, requireUser, sameOrigin } from "@/lib/auth";
+import { AuthenticationError, allowAuthAttempt, requireUser, sameOrigin } from "@/lib/auth";
 import { readProfile, updateProfile } from "@/lib/profile-service";
 import { syncUser, corsJson, desktopCorsPreflight, desktopCorsHeaders } from "@/lib/sync-auth";
 import { apiFailure } from "@/lib/api-errors";
@@ -40,6 +40,11 @@ export async function DELETE(request: Request) {
   if (!sameOrigin(request)) return json({ error: "Folio blocked that request because it did not come from the Folio app. Please reload the page and try again." }, 403);
   try {
     const user = await requireUser();
+    // Same limit as /api/account: this route also checks the password, so it must not
+    // be a way to guess it without limit.
+    if (!await allowAuthAttempt(request, "account-deletion", user.email)) {
+      return json({ error: "Too many deletion attempts. Please wait 15 minutes before trying again." }, 429);
+    }
     const { deleteUserAccount, DeletionAuthError, DeletionInputError } = await import("@/lib/account-deletion");
     const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
     try {

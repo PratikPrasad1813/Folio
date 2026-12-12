@@ -6,7 +6,7 @@ import { buildWelcomeEmail, type RenderedEmail } from "@/lib/email/templates";
 
 export interface EmailSendResult {
   sent: boolean;
-  skipped?: "unconfigured" | "unroutable" | "already_sent" | "missing_user";
+  skipped?: "unconfigured" | "unroutable" | "already_sent" | "missing_user" | "no_public_address";
   error?: string;
 }
 

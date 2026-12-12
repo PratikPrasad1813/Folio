@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { DocsCodeBlock as CodeBlock } from "@/components/docs-code-block";
 import { DocsExperience } from "@/components/docs-experience";
 
@@ -29,6 +30,7 @@ export const chapters = [
       ["sessions", "Sessions and credentials"],
       ["web-oauth", "Google and GitHub OAuth"],
       ["desktop-auth", "Desktop protocol handoff"],
+      ["hardening", "What Folio checks on every request"],
       ["account-deletion", "Deleting your account"],
       ["email-features", "Email features"],
     ],
@@ -91,6 +93,7 @@ export const chapters = [
       ["dev-checks", "Local development & checks"],
       ["screenshots", "Product screenshots"],
       ["contributing", "Contributing & licence"],
+      ["legal", "Legal, terms & privacy"],
       ["troubleshooting", "Plain-English fixes"],
     ],
   },
@@ -349,9 +352,10 @@ GET  /api/ai/usage
 POST /api/auth/desktop/login | register          (desktop app, email and password)
   Success: { user, token, expiresAt }; token is a 90-day Bearer sign-in.
 
-POST /api/auth/desktop/handoff                   (same-origin, signed-in browser)
-  Success: { code, expiresAt }; one-time code, hash stored, valid 5 minutes.
-  401: please sign in first; 403: request could not be verified.
+POST /api/auth/desktop/approve                   (same-origin, browser tab)
+  Request: { code: 64 hex chars, approve: true | false }
+  Success: { ok: true, approved: boolean }; confirms or declines the pending
+  desktop sign-in after checking the 6-character match code on /desktop-auth.
 
 GET  /api/auth/desktop/poll?flow=<flow id>       (desktop app)
   { ready: false } until the browser sign-in finishes, then { ready: true, code }.
@@ -365,8 +369,11 @@ POST /api/sync/push                              (desktop, Bearer)
   Request: { mutations: [...] } (at most 200). Last write wins; each item is
   reported as applied, skipped or rejected. Deletes become tombstones.
 GET  /api/sync/pull[?since=<ISO time>]           (desktop, Bearer)
-  Everything changed after "since", including tombstones, plus server_time,
-  the profile and recent activity. No "since" returns a full snapshot.
+  Everything the server changed after "since", including tombstones, plus
+  server_time, has_more, the profile and recent activity. The cursor is the
+  server's own clock, so an edit made offline and uploaded late still reaches
+  every device. No "since" returns a full snapshot. While has_more is true,
+  ask again with the new server_time (large workspaces arrive in pages).
 
 GET  /api/search?q=...&scope=all|projects|tasks|ideas
 GET  /api/workspace/browse?kind=tasks|projects&filters=<JSON>&limit=60&offset=0
@@ -481,7 +488,7 @@ export async function destroySession() {
 const tauriConfig = `{
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Folio",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "identifier": "com.folio.workspace",
   "build": {
     "beforeBuildCommand": "npm run build:desktop",
@@ -800,6 +807,8 @@ BYOK AI provider           ◄──── authenticated server route; your own 
                       ["FOLIO_ENCRYPTION_KEY_PREVIOUS", "Optional. Old secret(s), comma-separated, kept while rotating FOLIO_ENCRYPTION_KEY so saved AI keys keep opening and are sealed again with the new secret."],
                       ["APP_URL", "Canonical HTTPS origin in production; used by OAuth provider readiness checks, outbound URLs, and the Google Calendar redirect and return links. Set it on any host that runs behind a proxy so redirects never use the server’s internal address."],
                       ["NEXT_PUBLIC_APP_URL", "Public app origin used for selected redirect construction. Anything with this prefix is bundled for clients; never put secrets here."],
+                      ["TURNSTILE_SITE_KEY / TURNSTILE_SECRET_KEY", "Optional. Turns on Cloudflare Turnstile (a free, privacy-friendly human check) on the sign-up page. Both must be set; if only one is set, sign-up stays closed on purpose instead of running without the check."],
+                      ["FOLIO_TRUSTED_PROXY_HOPS", "Optional. How many proxies sit in front of Folio when it is not on Vercel (default 1). Folio uses it to find a visitor’s real address for rate limits, so a made-up X-Forwarded-For header cannot get around them."],
                       ["GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET", "OAuth web-client credentials used by Google Calendar connect and Google sign-in."],
                       ["GITHUB_CLIENT_ID / GITHUB_CLIENT_SECRET", "OAuth app credentials for GitHub sign-in."],
                       ["GOOGLE_REDIRECT_URI", "Optional explicit Google Calendar callback URI when proxy headers cannot provide the correct public origin."],
@@ -911,6 +920,20 @@ npx drizzle-kit push`}/>
                 <li>Test expiry, cancellation, replay, account-link mismatch, and second-instance launch as first-class flow branches.</li>
               </ul>
               <p className="mt-3 leading-8">The session token is a bearer credential: possession grants the associated account’s authority. Hashing it at rest limits exposure from database reads, but does not replace TLS, cookie protections, authorization checks, or session invalidation. Rotate sessions on authentication boundaries, expire them server-side, and make account deletion and recovery invalidate existing credentials. If adding a new OAuth provider, validate the provider’s identity token or fetch profile through its authenticated API; a matching email string without a verified-email guarantee is not proof of identity.</p>
+
+              <SectionTitle id="hardening">What Folio checks on every request (V3.0)</SectionTitle>
+              <p className="leading-8">Folio 3.0 is a hardening release. This is what the server does for every request, so you know what to expect and what to keep configured when you host it yourself. It lists checks, not guarantees: no website can be called “100% secure”.</p>
+              <ul className="mt-3 list-disc space-y-2 pl-6 leading-7">
+                <li><strong>Same-site only.</strong> A request that changes anything (<code>POST</code>, <code>PATCH</code>, <code>PUT</code>, <code>DELETE</code>) must come from Folio’s own site, or carry the desktop app’s Bearer token. A request with no <code>Origin</code> header is only allowed when the browser says it is same-origin.</li>
+                <li><strong>Real visitor address.</strong> Rate limits use the address your host reports (on Vercel, <code>x-real-ip</code>). Elsewhere Folio counts <code>FOLIO_TRUSTED_PROXY_HOPS</code> proxies from the end of <code>X-Forwarded-For</code>, so a made-up header cannot hide an attacker.</li>
+                <li><strong>No guessed links.</strong> Emails and sign-in links are built from <code>APP_URL</code> in production, never from the <code>Host</code> header. If <code>APP_URL</code> is missing in production, Folio sends no email rather than a link that could point somewhere else.</li>
+                <li><strong>Desktop sign-in needs your approval.</strong> A link that starts a desktop sign-in must be approved by the person who started it, in the browser they started it in, before the app receives a session. Connecting Google Calendar shows a confirmation page first, and a demo workspace can never connect one.</li>
+                <li><strong>Browser protections.</strong> Every page is sent with a Content-Security-Policy, <code>X-Frame-Options: DENY</code>, <code>X-Content-Type-Options</code>, a strict Referrer-Policy, a Permissions-Policy that switches off camera, microphone, location and payments, and (in production) HSTS. The policy still allows inline scripts because Next.js needs them; a nonce-based policy is a future step.</li>
+                <li><strong>No weak fallback key.</strong> In production, if no encryption key is set, Folio refuses to connect accounts or save AI keys instead of using a made-up key. Set <code>FOLIO_ENCRYPTION_KEY</code> on every host.</li>
+                <li><strong>Sign-up protection.</strong> Sign-ups are limited to ten an hour per address and can require Cloudflare Turnstile (set <code>TURNSTILE_SITE_KEY</code> and <code>TURNSTILE_SECRET_KEY</code>). If Turnstile is half-configured, sign-up closes instead of running unprotected.</li>
+                <li><strong>Demo workspace.</strong> “Try the demo workspace” on the sign-in and sign-up pages creates a throwaway account (provider <code>demo</code>, address <code>demo-…@example.invalid</code>) with sample data. It signs out after 24 hours and a scheduled clean-up deletes it, and only accounts matching that exact pattern are ever deleted this way.</li>
+                <li><strong>Reporting a problem.</strong> See <code>SECURITY.md</code> and <code>/.well-known/security.txt</code>.</li>
+              </ul>
 
               <SectionTitle id="account-deletion">Deleting your account</SectionTitle>
               <p className="leading-8">Anyone can erase their account and everything in it: <strong>Settings, then Account, then Danger Zone, then Delete account</strong>. A dialog lists what will go: projects and milestones, tasks and sub-tasks, ideas, connected Google Calendar accounts and their encrypted credentials, Folio AI conversations, saved AI keys and preferences, and the account itself with its passwords, linked sign-ins and sessions. The button stays disabled until you type your email address (or <em>delete my account</em>) and, for password accounts, your current password. Accounts that signed in only with Google or GitHub confirm with the typed email.</p>
@@ -1138,7 +1161,7 @@ DELETE /api/ai/keys?provider=google // removes that provider's key
 POST   /api/ai/keys/test            // { provider, model?, apiKey? } -> { ok, latencyMs } or { ok: false, message }
 POST   /api/ai/keys/models          // { provider, apiKey? } -> { models: [{ id, label }] }`}/>
               <p className="mt-4 leading-8">The <code>/api/ai/generate</code> route authenticates the Folio user, accepts only a bounded message context, requires an active owned task, and atomically claims that task before contacting the user’s provider. This makes the provider request one-shot per task, preventing duplicate retries from generating extra upstream calls. The route converts the provider’s native stream into provider-neutral server-sent events for the browser, propagates cancellation, and passes on the token counts the provider reports so the chat can show how long a reply is. A structured companion endpoint, <code>/api/ai/plan</code>, calls <code>executeWorkspaceAI</code> in <code>src/lib/folio-ai/byok-service.ts</code> to return a validated JSON plan with an <code>intent</code> of <code>create_task</code>, <code>create_project</code>, <code>decompose_goal</code>, or <code>plan_schedule</code>.</p>
-              <p className="mt-4 leading-8">Folio does not count or limit AI usage. Every request runs on the person’s own provider key, so rate limits and billing are between that person and their provider. Folio only keeps a single request a sensible size: a prompt is capped at 4,000 characters, a request accepts at most about 3,072 input tokens (4,096 minus the 1,024 kept for the reply), and the provider is asked for no more than 1,024 output tokens. <code>GET /api/ai/usage</code> is kept only so desktop apps older than V1.5 keep working; it always answers “nothing used, no limit” and stores nothing.</p>
+              <p className="mt-4 leading-8">Folio does not count or limit AI usage. Every request runs on the person’s own provider key, so rate limits and billing are between that person and their provider. Folio only keeps a single request a sensible size (see <code>src/lib/folio-ai/config.ts</code>): a prompt is capped at 8,000 characters, conversation context is bounded to the most recent 16 messages (24,000 characters), a request fits within a 32,000-token context window (40,000 total request tokens including up to 8,192 output tokens, falling back through a 4,096 / 2,048 token ladder if a model caps output lower), and <code>GET /api/ai/usage</code> is kept only so desktop apps older than V1.5 keep working; it always answers “nothing used, no limit” and stores nothing.</p>
               <p className="mt-4 leading-8">Prompts, bounded workspace context, and generated text are sent to the user’s chosen provider for inference. Conversation messages and task progress are stored by Folio for the signed-in user. Follow the provider’s current data-use terms; do not promise that third-party processing is private or on-device. Keep credentials and unrelated sensitive data out of prompts. Hosted inference does not depend on WebGPU, local model downloads, or a device-memory threshold, so the same interface can be used from mobile browsers.</p>
               <p className="mt-4 leading-8">Streaming responses are partial until the server closes the stream. Preserve incomplete output, never execute a partial action plan, and only invoke workspace actions after the complete response passes the existing action-plan validation and user confirmation flow. When a prompt or its context will not fit the configured budget, ask the user to start a new chat or split the request into smaller prompts. Automatic scrolling must pause as soon as the user scrolls away from the newest message.</p>
 
@@ -1196,13 +1219,13 @@ POST   /api/ai/keys/models          // { provider, apiKey? } -> { models: [{ id,
               <SectionTitle id="desktop-signin">Signing in from the app</SectionTitle>
               <p className="leading-8"><strong>Email and password</strong> are typed into the app’s own sign-in screen and sent straight to Folio’s server over HTTPS (<code>/api/auth/desktop/login</code> and <code>/api/auth/desktop/register</code>). The server answers with a 90-day sign-in token, which the app keeps in its local database. No web cookie is created. <strong>Google and GitHub</strong> do not allow sign-in inside an embedded window, so those two go through your normal browser, and the app takes over when you are done. The provider’s password and secrets never reach the app.</p>
               <ol className="my-5 list-decimal space-y-2 pl-6 leading-7">
-                <li>Choosing Google or GitHub makes a random flow id and opens that provider’s sign-in, through Folio, in your default browser.</li>
-                <li>When the provider confirms you, the server creates a one-time code (64 hex characters). Only its hash is stored, and it expires after five minutes.</li>
-                <li>The browser lands on <code>/desktop-auth</code>. The page says <em>You’re signed in</em> and opens <code>folio://auth?code=...</code>. On this path no web session is created, so the browser stays signed out and only the app is signed in.</li>
-                <li>The app also asks <code>GET /api/auth/desktop/poll?flow=...</code> every two seconds for up to ten minutes, so it signs in even when the browser is not allowed to open the link, for example when the app was started by hand. Whichever arrives first wins.</li>
-                <li>The app sends the code to <code>/api/auth/desktop/exchange</code>. The server deletes the code in the same step that accepts it and returns your profile and a 90-day sign-in token, which the app keeps in its local database. Sending the code again fails with “This sign-in code expired or was already used.”</li>
+                <li>Choosing Google or GitHub generates a secret and flow id in the desktop app and opens that provider’s sign-in, through Folio, in your default browser.</li>
+                <li>When the provider confirms you, the server creates a one-time code (64 hex characters) in a pending state. Only its hash is stored, and it expires after five minutes.</li>
+                <li>The browser lands on <code>/desktop-auth</code>, which displays a 6-character confirmation match code and asks you to confirm that it matches Folio Desktop. Nothing is signed in until you click <strong>The code matches, sign in</strong>, which calls <code>POST /api/auth/desktop/approve</code> (same-origin) and opens <code>folio://auth?code=...</code>. On this path no web session cookie is created, so the browser stays signed out and only the app is signed in.</li>
+                <li>The app also asks <code>GET /api/auth/desktop/poll?flow=...</code> every two seconds for up to ten minutes, so it signs in once approved even when the browser is not allowed to launch the deep link. Whichever arrives first wins.</li>
+                <li>The app sends both the one-time <code>code</code> and its local <code>secret</code> to <code>/api/auth/desktop/exchange</code>. The server verifies that the handoff was approved for that exact flow, deletes the code atomically, and returns your profile and a 90-day sign-in token, which the app keeps in its local database. Sending the code again fails with “This sign-in code expired or was already used.”</li>
               </ol>
-              <p className="leading-8">If you are already signed in to Folio on the web when <code>/desktop-auth</code> opens, the page asks <code>POST /api/auth/desktop/handoff</code> for a code (same-origin, using your session) and then hands it over the same way. Any problem is explained in plain English with a <strong>Try again</strong> button, and a button back to sign-in when the session expired.</p>
+              <p className="leading-8">Declining on <code>/desktop-auth</code> (or opening a link someone else sent you) deletes the pending handoff immediately so nothing is signed in. Any failure or timeout is explained in plain English so you can start a fresh sign-in from Folio Desktop.</p>
               <p className="leading-8">The Rust side and the listener code are shown in chapter 3, under <em>Desktop protocol handoff</em>.</p>
               <Callout kind="Note" title="The protocol is an input boundary">
                 Other programs on the computer can open a <code>folio://</code> link. The app only accepts <code>folio://auth</code> with a 64-character hex code, the code is one-time and short-lived, and a long-lived token is never placed in a link. A second launch focuses the running window instead of opening a second copy.
@@ -1305,6 +1328,7 @@ Linux     folio_V_amd64.deb         Folio_V_amd64.AppImage
                       ["FOLIO_ENCRYPTION_KEY", "Locks every saved AI key and Google token. Use the same value on every host. Make one with openssl rand -hex 32. If you change it on purpose, keep the old value in FOLIO_ENCRYPTION_KEY_PREVIOUS."],
                       ["APP_URL, NEXT_PUBLIC_APP_URL", "Your public address, for example https://folio.example.com. Sign-in with Google or GitHub and the Calendar connection need the exact address. If both are empty, Folio uses the address Vercel gives the deployment, which is fine for a first test."],
                       ["FOLIO_CRON_SECRET", "A long random value that allows the background reminder check."],
+                      ["TURNSTILE_SITE_KEY, TURNSTILE_SECRET_KEY", "Optional. Adds a free human check (Cloudflare Turnstile) to the sign-up page."],
                       ["GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET", "Google sign-in and Google Calendar."],
                       ["GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET", "Sign-in with GitHub."],
                       ["SMTP_URL, SMTP_FROM, NEXT_PUBLIC_EMAIL_FEATURES_ENABLED", "Optional. Only if you want to send email."],
@@ -1344,10 +1368,10 @@ npm start                   # serves on PORT (default 3000), listening on 0.0.0.
 
               <SectionTitle id="releases">Versions &amp; releases</SectionTitle>
               <ul className="mt-3 list-disc space-y-2 pl-6 leading-8">
-                <li><strong>Numbering.</strong> Folio versions read <code>V&lt;major&gt;.&lt;minor&gt;</code>. Every release raises the minor number (V2.0, V2.1, V2.2 and so on) and a major release moves to the next whole number. A version number is never reused. Installers use the three-part form, so V2.0 ships as <code>2.0.0</code>.</li>
+                <li><strong>Numbering.</strong> Folio versions read <code>V&lt;major&gt;.&lt;minor&gt;</code>. Every release raises the minor number (V2.0, V2.1, V3.0 and so on) and a major release moves to the next whole number. A version number is never reused. Installers use the three-part form, so V3.0 ships as <code>3.0.0</code>.</li>
                 <li><strong>Where the version is written.</strong> <code>package.json</code>, <code>src-tauri/tauri.conf.json</code>, <code>src-tauri/Cargo.toml</code> and <code>src/lib/desktop-downloads.ts</code>. The installer file names on the Download page come from the last one. <code>npm run check:desktop</code> fails if they disagree.</li>
                 <li><strong>Changelog.</strong> Every release has an entry in <code>CHANGELOG.md</code> describing what was fixed, changed and added in plain language.</li>
-                <li><strong>Publishing the desktop app.</strong> Push a tag such as <code>v2.0.0</code>. The release workflow verifies the code, builds the Windows, macOS and Linux installers and attaches them, with checksums, to a GitHub release. The website deploys separately from the main branch.</li>
+                <li><strong>Publishing the desktop app.</strong> Push a tag such as <code>v3.0.0</code>. The release workflow verifies the code, builds the Windows, macOS and Linux installers and attaches them, with checksums, to a GitHub release. The website deploys separately from the main branch.</li>
               </ul>
 
               <SectionTitle id="dev-checks">Local development &amp; checks</SectionTitle>
@@ -1388,6 +1412,16 @@ npm run screenshots
                 <li>Never commit a real key, token or password. Use placeholders in examples.</li>
                 <li>If you change behaviour, update the matching chapter of these docs and add a line to <code>CHANGELOG.md</code>.</li>
                 <li>For a security problem, please do not post details or credentials in a public issue. Open a private security advisory on the GitHub repository (Security tab, then Report a vulnerability) or contact the maintainer directly.</li>
+              </ul>
+
+              <SectionTitle id="legal">Legal, terms &amp; privacy</SectionTitle>
+              <p className="leading-8">Folio V3.0 publishes complete, source-grounded legal documentation covering the hosted web service, APIs, Demo Workspace, and compiled Desktop installers:</p>
+              <ul className="mt-3 list-disc space-y-2 pl-6 leading-8">
+                <li><strong><Link href="/terms" className="text-violet-300 underline underline-offset-4">Terms of Service &amp; EULA</Link> (<code>/terms</code>).</strong> Covers eligibility, open-source vs. hosted service separation, session &amp; demo workspace rules, desktop SQLite &amp; Last-Write-Wins sync conflict exceptions, unsigned binary warnings, BYOK AI billing &amp; non-reliance, Google Calendar unverified-app &amp; write exceptions, best-effort reminder non-guarantees, Acceptable Use, warranty disclaimers, liability caps, indemnification, and governing law.</li>
+                <li><strong><Link href="/privacy" className="text-violet-300 underline underline-offset-4">Privacy Policy</Link> (<code>/privacy</code>).</strong> Documents every collected field, legal bases, BYOK AI &amp; Google Calendar (Limited Use) transfers, cookie &amp; local SQLite storage paths, concrete token/demo/rate-limit retention tables, client-side JSON export (<strong>Settings → Export workspace</strong>), atomic account deletion (<code>DELETE /api/account</code>), and infrastructure backup exceptions.</li>
+                <li><strong>Desktop Installer Agreement (<code>src-tauri/installer/TERMS_AND_PRIVACY.txt</code>).</strong> Bundled directly inside Windows, macOS, and Linux installer metadata so desktop users review the Apache-2.0 license, terms, privacy summary, and exceptions prior to installation.</li>
+                <li><strong>Self-Hosted Operator Responsibility.</strong> Anyone deploying a fork or self-hosted instance of Folio is the independent operator and data controller for that deployment—responsible for its <code>DATABASE_URL</code>, <code>FOLIO_ENCRYPTION_KEY</code>, <code>APP_URL</code>, OAuth credentials, SMTP setup, backups, and legal disclosures.</li>
+                <li><strong>Security Reporting.</strong> Vulnerability disclosures belong in private advisories per <code>SECURITY.md</code> and <code>/.well-known/security.txt</code>.</li>
               </ul>
 
               <SectionTitle id="troubleshooting">Plain-English fixes</SectionTitle>

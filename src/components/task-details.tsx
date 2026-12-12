@@ -169,7 +169,7 @@ export function TaskDetails({
             </dd>
           </div>
           <div><dt><CalendarRange size={14} aria-hidden="true" />Start date</dt><dd><input type="date" className="tk-prop-input" aria-label="Start date" value={task.startDate ?? ""} max={task.dueDate ?? undefined} onChange={(event) => setDate("startDate", event.target.value)} /></dd></div>
-          <div>
+          <div className="is-wide">
             <dt><FolderKanban size={14} aria-hidden="true" />Project</dt>
             <dd>
               <select className="tk-prop-input" aria-label="Project" value={task.projectId ?? ""} onChange={(event) => save({ projectId: event.target.value || null, milestoneId: null })}>
@@ -179,7 +179,7 @@ export function TaskDetails({
             </dd>
           </div>
           {milestones.length > 0 && (
-            <div>
+            <div className="is-wide">
               <dt><MilestoneIcon size={14} aria-hidden="true" />Milestone</dt>
               <dd>
                 <select className="tk-prop-input" aria-label="Milestone" value={task.milestoneId ?? ""} onChange={(event) => save({ milestoneId: event.target.value || null })}>

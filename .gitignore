@@ -21,3 +21,6 @@ src-tauri/gen/
 .DS_Store
 Thumbs.db
 .aider*
+
+# TypeScript incremental build cache
+*.tsbuildinfo

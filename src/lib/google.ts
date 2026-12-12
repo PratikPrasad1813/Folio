@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { sealToken, openToken } from "@/lib/crypto";
+import { hasEncryptionKey, sealToken, openToken } from "@/lib/crypto";
 
 /**
  * Google Calendar integration: OAuth 2.0 + Calendar API v3 over plain fetch.
@@ -32,7 +32,8 @@ export interface GoogleConfig { clientId: string; clientSecret: string; configur
 export function googleConfig(): GoogleConfig {
   const clientId = process.env.GOOGLE_CLIENT_ID ?? "";
   const clientSecret = process.env.GOOGLE_CLIENT_SECRET ?? "";
-  return { clientId, clientSecret, configured: Boolean(clientId && clientSecret) };
+  // Calendar access tokens are encrypted before they are saved, so a server without a key is not ready.
+  return { clientId, clientSecret, configured: Boolean(clientId && clientSecret) && hasEncryptionKey() };
 }
 
 /**

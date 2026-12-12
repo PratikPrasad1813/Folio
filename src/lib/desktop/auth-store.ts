@@ -32,6 +32,7 @@ import { useEffect, useState } from "react";
 import type { User } from "@/lib/types";
 import { isDesktopRuntime } from "@/lib/desktop/runtime";
 import { desktopApiUrl } from "@/lib/desktop/api-base";
+import { DESKTOP_FLOW_VERSION, flowIdFromSecret, matchCode } from "@/lib/desktop-handoff";
 import { setDesktopFetchAuthToken } from "@/lib/desktop/fetch-bridge";
 import {
   clearLocalAuth,
@@ -206,52 +207,80 @@ export async function desktopSignUpWithPassword(name: string, email: string, pas
   return session;
 }
 
+/* ---- Google and GitHub: finish in the browser, collect here (see lib/desktop-handoff) ---- */
+
+const PENDING_KEY = "folio.desktop.signin-secret";
+const PENDING_MS = 10 * 60_000;
+
+/** The secret of the sign-in this app started, if it is still fresh. Survives a restart of the app. */
+function pendingSecret(): string | null {
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(PENDING_KEY) ?? "null") as { secret?: string; at?: number } | null;
+    return saved?.secret && saved.at && Date.now() - saved.at < PENDING_MS ? saved.secret : null;
+  } catch {
+    return null;
+  }
+}
+
+export function forgetDesktopSignIn(): void {
+  try { window.localStorage.removeItem(PENDING_KEY); } catch { /* private storage */ }
+}
+
 /**
- * Exchange a one-time handoff code minted by the web app (browser sign-in
- * flow: the user signs in at `<api>/login?next=/desktop-auth`, the page
- * deep-links back `folio://auth?code=<64-hex>`).
+ * Opens the system browser for Google or GitHub. Returns the short code the
+ * person compares with the one the browser shows, and the secret to collect with.
  */
-export async function desktopExchangeHandoffCode(code: string): Promise<DesktopSession> {
+export async function openDesktopOAuth(provider: "google" | "github"): Promise<{ code: string; secret: string }> {
+  const secret = Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  const flowId = await flowIdFromSecret(secret);
+  window.localStorage.setItem(PENDING_KEY, JSON.stringify({ secret, at: Date.now() }));
+  const target = `${desktopApiUrl(`/api/auth/oauth/${provider}`)}?desktop=1&v=${DESKTOP_FLOW_VERSION}&flow=${flowId}`;
+  const { openUrl } = await import("@tauri-apps/plugin-opener");
+  await openUrl(target);
+  return { code: matchCode(flowId), secret };
+}
+
+/**
+ * Finishes the sign-in from a `folio://auth?code=` link. Returns null for a link
+ * this app never asked for: it is ignored rather than allowed to change accounts.
+ */
+export async function desktopExchangeHandoffCode(code: string): Promise<DesktopSession | null> {
+  const secret = pendingSecret();
+  if (!secret) return null;
   const response = await fetch(desktopApiUrl("/api/auth/desktop/exchange"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     credentials: "omit",
-    body: JSON.stringify({ code }),
+    body: JSON.stringify({ code, secret }),
   });
   const body = (await response.json().catch(() => ({}))) as DesktopLoginResponse;
-  if (!response.ok) throw new Error(body.error || "This sign-in link expired or was already used.");
+  if (!response.ok) {
+    // The background check may have collected this same sign-in a moment earlier.
+    if (!pendingSecret()) return null;
+    throw new Error(body.error || "This sign-in link expired or was already used.");
+  }
   const session = parseSessionPayload(body);
+  forgetDesktopSignIn();
   await saveDesktopSession(session);
   return session;
 }
 
-/** Open the deployed sign-in page in the system browser (OAuth etc.). */
-export async function openDesktopBrowserSignIn(): Promise<void> {
-  const target = `${desktopApiUrl("/login")}?next=${encodeURIComponent("/desktop-auth")}`;
-  const { openUrl } = await import("@tauri-apps/plugin-opener");
-  await openUrl(target);
-}
-
-/** Open provider OAuth directly for the desktop shell (no web session created). */
-export async function openDesktopOAuth(provider: "google" | "github", flowId: string): Promise<void> {
-  const target = `${desktopApiUrl(`/api/auth/oauth/${provider}`)}?desktop=1&flow=${encodeURIComponent(flowId)}`;
-  const { openUrl } = await import("@tauri-apps/plugin-opener");
-  await openUrl(target);
-}
-
-/** Poll for an OAuth flow to be authorized in the browser. */
-export async function desktopPollOAuth(flowId: string): Promise<string | null> {
+/** Asks whether the sign-in was approved in the browser yet. Signs in and returns the session when it was. */
+export async function desktopPollOAuth(secret: string): Promise<DesktopSession | null> {
   try {
-    const response = await fetch(desktopApiUrl(`/api/auth/desktop/poll?flow=${encodeURIComponent(flowId)}`), {
-      method: "GET",
+    const response = await fetch(desktopApiUrl("/api/auth/desktop/poll"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
       credentials: "omit",
+      body: JSON.stringify({ secret }),
     });
     if (!response.ok) return null;
-    const body = (await response.json().catch(() => ({}))) as { ready?: boolean; code?: string };
-    if (body.ready && typeof body.code === "string" && /^[a-f0-9]{64}$/.test(body.code)) {
-      return body.code;
-    }
-    return null;
+    const body = (await response.json().catch(() => ({}))) as DesktopLoginResponse & { ready?: boolean };
+    if (!body.ready) return null;
+    const session = parseSessionPayload(body);
+    forgetDesktopSignIn();
+    await saveDesktopSession(session);
+    return session;
   } catch {
     return null;
   }

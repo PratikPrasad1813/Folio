@@ -3,6 +3,57 @@
 Folio versions follow `V<major>.<minor>`: every release bumps the minor number (V1.1 → V1.2 → V1.3 …) and a major release moves to the next whole number (V2).
 The version lives in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, `package.json` and `src/lib/desktop-downloads.ts` (installer file names).
 
+## V3.0 — 2026-12-11
+
+The security and reliability release. Folio went through a full pre-launch security review, the desktop sync was made safe against late and failed uploads, the landing page got a fresh set of pictures and a new video, and signing in has a one-click demo workspace. Installers and the website are version `3.0.0`. This version adds one database migration (`0015_sync_server_cursor`); it runs by itself on the first request.
+
+### Security
+- **Desktop sign-in could be hijacked with a crafted link.** The browser step now has to be approved by the person who started the sign-in, in the same browser, before the app is given a session.
+- **A crafted "Connect Google Calendar" link could attach someone else's calendar to your account.** Connecting now shows a confirmation page, and the result messages are fixed text (a link can no longer put its own words on the calendar page).
+- **Rate limits could be bypassed with a made-up `X-Forwarded-For` header.** Folio now reads the real visitor address (Vercel's `x-real-ip`, or a set number of trusted proxies, `FOLIO_TRUSTED_PROXY_HOPS`).
+- **Requests with no `Origin` header were allowed through the same-site check.** Changing requests now need a same-site `Origin`, a same-origin browser signal, or the desktop app's Bearer token.
+- **The encryption key had a fallback derived from `DATABASE_URL`.** In production there is no fallback: with no `FOLIO_ENCRYPTION_KEY`, Folio says so plainly and does not connect accounts or save AI keys.
+- **Email links could be built from the request's `Host` header.** In production they now come from `APP_URL`; with no `APP_URL`, Folio sends no email instead of a link that could point elsewhere.
+- **Browser protection headers.** Every page now sends a Content-Security-Policy, `X-Frame-Options: DENY`, `X-Content-Type-Options`, Referrer-Policy, Permissions-Policy, Cross-Origin-Opener-Policy and (in production) HSTS. The policy still allows inline scripts because Next.js needs them.
+- **Sign-up protection.** Sign-ups are limited to ten an hour per address, and Cloudflare Turnstile can be switched on with `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY`.
+- **The profile "delete account" route could be used to guess a password without limit.** It now has the same limit as the account route.
+- **Build errors can no longer be switched off.** `typescript.ignoreBuildErrors` is gone (this brought out one type error that had been hidden in the desktop build, which is fixed), and a new GitHub Actions workflow (`.github/workflows/ci.yml`) runs lint, type check, tests, an audit of the production dependencies and both builds on every pull request.
+- **A script with a hard-coded demo password was removed** (`scripts/make-demo-user.mjs`). The hero-video recorder no longer depends on a private folder of one computer; it is part of `scripts/screenshots.mjs` now (`FOLIO_RECORD_TOUR=1`).
+- **Dependencies.** In-range updates fixed the advisories in the development tools (`cross-spawn`, `minimatch`, `typescript-eslint`). `npm audit --omit=dev` reports nothing. One moderate note remains in `drizzle-kit`'s `esbuild`, which is used only on a developer's computer.
+- **New files:** `SECURITY.md` and `/.well-known/security.txt` say how to report a problem. `.gitignore` now excludes `next-env.d.ts`, `*.tsbuildinfo` and `AUDIT.md`.
+- **Full pre-launch legal & documentation upgrade.** `/terms`, `/privacy`, and `src-tauri/installer/TERMS_AND_PRIVACY.txt` were rewritten for V3.0 launch readiness with exhaustive disclosures and explicit exceptions (Apache-2.0 vs. hosted service separation, self-hosted data-controller rules, 7-day web / 90-day desktop sessions, Last-Write-Wins sync conflicts, unsigned desktop binaries, BYOK AI billing/non-reliance, Google Calendar Limited Use & unverified-app status, best-effort reminders, warranty disclaimers, liability caps, indemnification, and governing law). The in-app docs (`/docs`) were also updated for V3.0 (`/api/auth/desktop/approve`, current AI request bounds, `3.0.0` desktop config, and a dedicated Legal, terms & privacy section).
+
+### Fixed (sync and data)
+- **A change made offline and uploaded later never reached your other computers.** Desktop download used each device's own edit time as the cursor, so an edit that was uploaded after another computer had already downloaded was skipped for good (a late delete could even be undone by the next edit). The server now stamps every row it writes (`server_modified_at`, set by a database trigger) and the desktop asks "what changed on the server since I last asked". Every desktop downloads the workspace once after the upgrade to catch anything an older version missed.
+- **Starring a project on the web never reached the desktop.** The new server stamp also covers this.
+- **A temporary database problem could delete an edit.** A deadlock or timeout on one change used to be reported as "rejected", and the desktop threw the edit away. Only changes that can never succeed are rejected now; everything else is sent again later.
+- **A computer with a fast clock could lock a row.** Edit times more than five minutes ahead of the server are capped, so later correct edits are not discarded.
+- **Workspaces with thousands of items could be only partly downloaded.** Downloads now arrive in pages until everything is delivered.
+- **A synced item could point at another person's project or task.** The server now checks that the parent belongs to the same account.
+- **Creating a Google Calendar event for a task that does not exist created a duplicate in Google on retry.** The task is checked before Google is called.
+- **Notifications could repeat or skip between pages.** Paging now has a stable order.
+- **Saving a milestone as complete again moved its completion time.** It keeps the original time.
+- **Project names:** the web and the desktop now both allow 200 characters (the web used to stop at 100).
+- **Time zones:** every database connection is set to UTC, so database defaults and JavaScript timestamps agree on any server.
+- **Slow lists:** new indexes for the activity feed, sync downloads and sessions.
+- **Reminder save errors** no longer show database text.
+
+### Fixed (screens)
+- **The calendar showed two "All events" filters and two "New event" buttons.** Only one of each remains.
+- **Task details cut off the Project and Milestone values**, and the landing-page sparkle sat on top of the Delete button.
+- **Calendar cells and badges** ("+2 more", "DIWALI") no longer touch the cell border.
+- **The landing-page showcase tabs flashed empty** while pictures loaded. All screens now load ahead of time.
+
+### Added
+- **A demo workspace.** "Try the demo workspace" on the sign-in and sign-up pages opens a throwaway account with sample data. It lasts 24 hours and is deleted automatically.
+- **New landing-page pictures and video.** All twenty screenshots (ten screens, light and dark) and the hero video were recorded again with the new Folio AI screen.
+- **A "What Folio checks on every request" section** in the Authentication and Security chapter of the docs, and the new settings in the hosting tables.
+
+### Notes
+- Add `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` (optional), `FOLIO_ENCRYPTION_KEY` (the same on every host) and `APP_URL` to your hosting settings. See `.env.example`.
+- Run `git rm --cached next-env.d.ts` once (or `git add -A`) so the generated file stops being tracked.
+- Known and not changed in this release: setting a due date in bulk does not check an existing start date; two people adding a sub-task at the very same moment can get the same position; the reminder check goes through all accounts in one run; Google events that cross midnight in your time zone can be missing from the first or last day of a range for people far from UTC; changes from the desktop do not yet update reminder times.
+
 ## V2.1 — 2026-12-08
 
 A reliability release for the Windows desktop app: Folio no longer leaves an invisible process behind, so the taskbar icon, Alt + Tab and the uninstaller work again. Installers and the website are version `2.1.0`.

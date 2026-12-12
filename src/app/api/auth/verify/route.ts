@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { emailVerifications, users } from "@/db/schema";
-import { AuthenticationError, allowAuthAttempt, requireUser, hashToken, requestOrigin, sameOrigin, type FolioUser } from "@/lib/auth";
+import { AuthenticationError, allowAuthAttempt, requireUser, hashToken, emailOrigin, sameOrigin, type FolioUser } from "@/lib/auth";
 import { buildEmailVerificationEmail } from "@/lib/email/templates";
 import { isEmailDeliveryConfigured, isRoutableEmail, sendRenderedEmail } from "@/lib/email/mailer";
 import { onEmailVerified } from "@/lib/account-events";
@@ -63,6 +63,12 @@ export async function POST(request: Request) {
         return Response.json({ error: "Too many verification requests. Please wait 15 minutes." }, { status: 429 });
       }
 
+      const origin = emailOrigin(request);
+      if (!origin) {
+        console.error("Verification email not sent: set APP_URL to your site's address so email links point to it.");
+        return Response.json({ error: "Email verification is not available right now. Please try again later." }, { status: 503 });
+      }
+
       const token = randomBytes(32).toString("hex");
       const tokenHash = hashToken(token);
       const expiresAt = new Date(Date.now() + 24 * 60 * 60_000);
@@ -80,7 +86,7 @@ export async function POST(request: Request) {
         email: user.email,
         token,
         expiresInHours: 24,
-        appOrigin: requestOrigin(request),
+        appOrigin: origin,
       });
 
       const result = await sendRenderedEmail(user.email, rendered);

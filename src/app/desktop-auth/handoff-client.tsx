@@ -2,23 +2,20 @@
 
 import "./desktop-auth.css";
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { AlertCircle, ArrowRight, Check, ExternalLink, Globe, LoaderCircle } from "lucide-react";
 
 /**
- * The page the browser lands on after signing in for Folio Desktop (Google, GitHub or email).
+ * The page the browser lands on after Google or GitHub confirmed someone for Folio Desktop.
  *
- * Two ways in:
- *  - `directCode`: the desktop sign-in just finished in this browser. The one-time code is already in
- *    the address, no web session exists or is created, and the page only hands the code to the app.
- *  - no code: the person is already signed in to the web. A one-time code is requested from the server
- *    first (/api/auth/desktop/handoff), then handed to the app.
- *
- * Folio Desktop also checks for a finished sign-in on its own, so the app signs in even when the
- * browser cannot open the `folio://` link (for example when the app was started by hand).
+ * Nothing is signed in until the person approves here, after checking that the short code
+ * matches the one in the app. Folio Desktop then signs in on its own, or through the
+ * `folio://` link. This browser never gets a web session.
  */
 
-type Phase = "minting" | "ready" | "failed";
+type Phase = "ask" | "working" | "ready" | "cancelled" | "failed";
+
+export interface PendingDesktopSignIn { code: string; name: string; email: string; match: string }
 
 const SLOW_AFTER_MS = 6000;
 
@@ -34,66 +31,40 @@ function launch(link: string) {
   }
 }
 
-/** Turns a failed request into a sentence anyone can follow. */
-function friendlyError(status: number | null, serverMessage: string) {
-  if (status === 401) return { text: "Your sign-in has expired. Please sign in again, then come back to this page.", signIn: true };
-  if (status === 403) return { text: "Folio couldn’t confirm this request came from you. Please close this tab and start again from Folio Desktop.", signIn: false };
-  if (status === null) return { text: "Folio couldn’t reach the internet. Check your connection, then try again.", signIn: false };
-  if (serverMessage && serverMessage.length <= 160) return { text: serverMessage, signIn: false };
-  return { text: "Something went wrong while preparing your sign-in. Please try again in a moment.", signIn: false };
-}
+const EXPIRED = "This sign-in request has expired or was already used. Go back to Folio Desktop and start again.";
 
-type HandoffResult = { code: string } | { error: { text: string; signIn: boolean } };
-
-/** Asks the server for a one-time code for the signed-in web session. Never throws. */
-async function requestHandoffCode(): Promise<HandoffResult> {
-  try {
-    const response = await fetch("/api/auth/desktop/handoff", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ destination: "/overview" }),
-    });
-    const body = (await response.json().catch(() => ({}))) as { code?: string; error?: string };
-    if (!response.ok || !body.code) return { error: friendlyError(response.status, body.error ?? "") };
-    return { code: body.code };
-  } catch {
-    return { error: friendlyError(null, "") };
-  }
-}
-
-export function DesktopHandoffClient({ name, directCode }: { name?: string; directCode?: string }) {
-  const [phase, setPhase] = useState<Phase>(directCode ? "ready" : "minting");
-  const [deepLink, setDeepLink] = useState(directCode ? deepLinkFor(directCode) : "");
-  const [error, setError] = useState({ text: "", signIn: false });
+export function DesktopHandoffClient({ request }: { request: PendingDesktopSignIn | null }) {
+  const [phase, setPhase] = useState<Phase>(request ? "ask" : "failed");
+  const [error, setError] = useState(request ? "" : EXPIRED);
   const [slow, setSlow] = useState(false);
-  const started = useRef(false);
+  const deepLink = request ? deepLinkFor(request.code) : "";
 
-  // Shows what the server answered and, when there is a code, opens the app with it.
-  const applyResult = useCallback((result: HandoffResult) => {
-    if ("code" in result) {
-      const link = deepLinkFor(result.code);
-      setDeepLink(link);
+  async function answer(approve: boolean) {
+    if (!request) return;
+    setPhase("working");
+    try {
+      const response = await fetch("/api/auth/desktop/approve", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: request.code, approve }),
+      });
+      const body = (await response.json().catch(() => ({}))) as { error?: string };
+      if (!response.ok) {
+        setError(body.error || "Something went wrong while preparing your sign-in. Please try again in a moment.");
+        setPhase("failed");
+        return;
+      }
+      if (!approve) {
+        setPhase("cancelled");
+        return;
+      }
       setPhase("ready");
-      launch(link);
-    } else {
-      setError(result.error);
+      launch(deepLink);
+    } catch {
+      setError("Folio couldn’t reach the internet. Check your connection, then try again from Folio Desktop.");
       setPhase("failed");
     }
-  }, []);
-
-  function tryAgain() {
-    setError({ text: "", signIn: false });
-    setSlow(false);
-    setPhase("minting");
-    void requestHandoffCode().then(applyResult);
   }
-
-  useEffect(() => {
-    if (started.current) return;
-    started.current = true;
-    if (directCode) launch(deepLinkFor(directCode));
-    else void requestHandoffCode().then(applyResult);
-  }, [directCode, applyResult]);
 
   // After a few seconds without the app taking over, point the person to the next step.
   useEffect(() => {
@@ -104,6 +75,7 @@ export function DesktopHandoffClient({ name, directCode }: { name?: string; dire
 
   const ready = phase === "ready";
   const failed = phase === "failed";
+  const asking = phase === "ask" || phase === "working";
 
   return (
     <main className="dh-page">
@@ -133,27 +105,41 @@ export function DesktopHandoffClient({ name, directCode }: { name?: string; dire
                 <img src="/folio-icon.png" alt="" width={34} height={34} />
                 {ready && <b className="dh-badge"><Check size={11} strokeWidth={3} /></b>}
                 {failed && <b className="dh-badge is-alert"><AlertCircle size={12} strokeWidth={2.6} /></b>}
-                {phase === "minting" && <b className="dh-badge is-busy"><LoaderCircle size={12} strokeWidth={2.6} className="dh-spin" /></b>}
+                {phase === "working" && <b className="dh-badge is-busy"><LoaderCircle size={12} strokeWidth={2.6} className="dh-spin" /></b>}
               </span>
             </div>
 
             <p className="dh-eyebrow">
-              {phase === "minting" && "One moment"}
-              {ready && (name ? `Signed in as ${name}` : "Signed in")}
+              {asking && "One more step"}
+              {ready && (request ? `Signed in as ${request.name}` : "Signed in")}
+              {phase === "cancelled" && "Nothing was signed in"}
               {failed && "Something went wrong"}
             </p>
             <h1 id="dh-title" className="dh-title">
-              {phase === "minting" && <>Getting <em>Folio Desktop</em> ready</>}
+              {asking && <>Sign in <em>Folio Desktop?</em></>}
               {ready && <>You’re <em>signed in.</em></>}
+              {phase === "cancelled" && <>Request <em>cancelled.</em></>}
               {failed && <>We couldn’t <em>finish that.</em></>}
             </h1>
 
             <p className="dh-lead" role="status" aria-live="polite">
-              {phase === "minting" && "We’re creating a secure, one-time sign-in for the app. This takes a few seconds."}
+              {asking && request && <>The app will get full access to <strong>{request.email}</strong>. Check that Folio Desktop shows this code:</>}
               {ready && !slow && "Folio Desktop is opening on this computer. If your browser asks, choose Open Folio."}
               {ready && slow && "Folio Desktop hasn’t taken over yet. Switch to its window, or use the button below."}
-              {failed && error.text}
+              {phase === "cancelled" && "You can close this tab."}
+              {failed && error}
             </p>
+
+            {asking && request && (
+              <>
+                <p className="dh-code" aria-label={`Sign-in code ${request.match}`}>{request.match}</p>
+                <div className="dh-actions">
+                  <button type="button" className="dh-primary" disabled={phase === "working"} onClick={() => void answer(true)}>The code matches, sign in</button>
+                  <button type="button" className="dh-secondary" disabled={phase === "working"} onClick={() => void answer(false)}>Cancel</button>
+                </div>
+                <p className="dh-warn">If you did not just press Google or GitHub in the Folio app yourself, or someone sent you a link or a code, choose <strong>Cancel</strong>.</p>
+              </>
+            )}
 
             {ready && (
               <>
@@ -174,22 +160,14 @@ export function DesktopHandoffClient({ name, directCode }: { name?: string; dire
               </>
             )}
 
-            {failed && (
-              <div className="dh-actions">
-                <button type="button" className="dh-primary" onClick={tryAgain}>Try again</button>
-                {error.signIn && <Link className="dh-secondary" href="/login?next=/desktop-auth">Sign in again</Link>}
-              </div>
-            )}
           </article>
         </div>
       </section>
 
       <footer className="dh-foot">
-        {failed
-          ? "No sign-in was handed to the app, and nothing on your account was changed."
-          : directCode
-            ? "This browser stays signed out. Only Folio Desktop is signed in. If the app opened, you can close this tab."
-            : "You’re also signed in to Folio on the web in this browser. If the app opened, you can close this tab."}
+        {ready
+          ? "This browser stays signed out. Only Folio Desktop is signed in. If the app opened, you can close this tab."
+          : "No sign-in is handed to the app until you approve it, and nothing on your account changes."}
       </footer>
     </main>
   );

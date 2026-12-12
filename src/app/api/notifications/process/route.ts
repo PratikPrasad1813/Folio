@@ -8,6 +8,7 @@ import {
   processUserReminders,
 } from "@/lib/reminder-processor";
 import { apiFailure } from "@/lib/api-errors";
+import { purgeExpiredDemoAccounts } from "@/lib/demo-workspace";
 
 export const dynamic = "force-dynamic";
 
@@ -47,9 +48,12 @@ async function handleScheduledCron(token: string) {
   }
 
   const summary = await processAllUsersReminders("cron");
+  // Housekeeping on the same schedule: remove demo workspaces older than 24 hours.
+  const demosRemoved = await purgeExpiredDemoAccounts().catch(() => 0);
   return Response.json({
     ok: true,
     mode: "cron",
+    demosRemoved,
     processedAt: new Date().toISOString(),
     ...summary,
   });

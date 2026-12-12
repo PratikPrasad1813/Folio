@@ -193,8 +193,8 @@ function ProductImageInner({
           width={1440}
           height={1000}
           loading={eager ? "eager" : "lazy"}
+          decoding={eager ? "sync" : "async"}
           fetchPriority={eager ? "high" : "auto"}
-          decoding="async"
           onError={() => {
             if (fallbackName && source !== fallbackName) setSource(fallbackName);
             else setMissing(true);
@@ -826,6 +826,14 @@ export function ProductShowcase({ theme = "light" }: { theme?: LandingTheme }) {
   const screen = SCREENS[selected];
   const themedName = (theme === "dark" ? screen.dark ?? `${screen.name}-dark` : screen.light ?? screen.name);
   const lightName = screen.light ?? screen.name;
+  // Fetch every screen of the current theme once the section is on the page, so switching tabs
+  // shows the next picture straight away instead of flashing an empty frame while it downloads.
+  useEffect(() => {
+    for (const item of SCREENS) {
+      const preload = new window.Image();
+      preload.src = `/screenshots/${theme === "dark" ? item.dark ?? `${item.name}-dark` : item.light ?? item.name}.png`;
+    }
+  }, [theme]);
   return (
     <div className="fl-showcase">
       <div className="fl-showcase-tabs" role="tablist" aria-label="Explore actual Folio screens">
@@ -958,7 +966,7 @@ const FAQ = [
   ],
   [
     "Can I export my workspace data?",
-    "Not as a one-click download yet. Your data is still yours: if you self-host Folio it lives in your own PostgreSQL database, which any standard database tool can export, and the desktop app keeps a copy of your workspace in a local file on your computer. You can also delete your account and all of its data at any time in Settings → Account.",
+    "Yes. Under Settings → Export workspace, you can download a JSON file containing your projects, tasks, ideas, and activity at any time. The desktop app also keeps a local SQLite copy on your computer, and if you self-host Folio your data lives in your own PostgreSQL database. You can also permanently delete your account and all cloud records at any time in Settings → Danger Zone.",
   ],
   [
     "How do I self-host Folio or contribute?",
@@ -1038,7 +1046,7 @@ export function LandingPage() {
                 <Sparkles size={11} />
                 Made in India
               </span>
-              <span>for the world · Folio 2.0 with BYOK AI</span>
+              <span>for the world · Folio 3.0 with BYOK AI</span>
               <ArrowRight size={13} className="fl-badge-arrow" />
             </a>
             <h1 className="fl-h1" id="hero-title">

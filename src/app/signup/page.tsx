@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { currentUserSafe, safeDestination, signedInDestination } from "@/lib/auth";
 import { AuthScreen } from "@/components/auth-screen";
+import { turnstileSiteKey } from "@/lib/turnstile";
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Your next chapter — Folio", robots: { index: false, follow: false } };
 export default async function Signup({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
@@ -9,6 +10,6 @@ export default async function Signup({ searchParams }: { searchParams: Promise<R
   const { user, dbError } = await currentUserSafe(); if (user) redirect(signedInDestination(user, next));
   // A misconfigured DATABASE_URL renders the sign-up screen with a fix-it
   // notice instead of crashing the page (see the Docs chapter “Environment & database”).
-  if (dbError) return <AuthScreen mode="signup" next={next} error={dbError.userMessage}/>;
-  return <AuthScreen mode="signup" next={next}/>;
+  if (dbError) return <AuthScreen mode="signup" next={next} error={dbError.userMessage} captchaSiteKey={turnstileSiteKey()}/>;
+  return <AuthScreen mode="signup" next={next} captchaSiteKey={turnstileSiteKey()}/>;
 }

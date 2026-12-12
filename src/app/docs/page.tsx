@@ -48,7 +48,7 @@ const chapterDetails = [
   },
   {
     kicker: "RUN & SHIP",
-    description: "Deploy on Vercel or your own server, schedule reminders, publish releases, and fix the most common problems in plain English.",
+    description: "Deploy on Vercel or your own server, schedule reminders, publish releases, review legal terms and licensing, and fix common problems in plain English.",
     audience: "Developers",
   },
 ] as const;

@@ -41,7 +41,7 @@ export function ProjectEditor({ editor, projects, onClose, onSave, onDelete }: P
 
   const categories = useMemo(() => [...new Set(projects.map((project) => project.category).filter(Boolean))].sort((a, b) => a.localeCompare(b)), [projects]);
   const errors = {
-    name: !name.trim() ? "Give your project a name." : name.trim().length > 100 ? "Keep the name under 100 characters." : "",
+    name: !name.trim() ? "Give your project a name." : name.trim().length > 200 ? "Keep the name under 200 characters." : "",
     description: description.length > 4000 ? "Keep the description under 4,000 characters." : "",
     category: category.trim().length > 50 ? "Keep the category under 50 characters." : "",
     dueDate: startDate && dueDate && dueDate < startDate ? "The due date can’t be before the start date." : "",
@@ -89,7 +89,7 @@ export function ProjectEditor({ editor, projects, onClose, onSave, onDelete }: P
         <fieldset className="pe-fields" disabled={busy}>
           <div className="pe-field">
             <label htmlFor={`${id}-name`}>Project name <b aria-hidden="true">*</b></label>
-            <input id={`${id}-name`} ref={nameRef} autoFocus value={name} onChange={(event) => setName(event.target.value)} onBlur={() => touch("name")} maxLength={100} placeholder="e.g. Launch the new website" aria-required="true" aria-invalid={Boolean(visibleError("name"))} aria-describedby={visibleError("name") ? `${id}-name-error` : undefined} />
+            <input id={`${id}-name`} ref={nameRef} autoFocus value={name} onChange={(event) => setName(event.target.value)} onBlur={() => touch("name")} maxLength={200} placeholder="e.g. Launch the new website" aria-required="true" aria-invalid={Boolean(visibleError("name"))} aria-describedby={visibleError("name") ? `${id}-name-error` : undefined} />
             <div className="pe-field-foot">{fieldError("name") ?? <span />}<span className="pe-counter">{name.trim().length}/100</span></div>
           </div>
 

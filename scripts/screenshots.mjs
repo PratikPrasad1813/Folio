@@ -12,6 +12,7 @@ import { chromium } from "playwright";
 import sharp from "sharp";
 import { and, eq, getTableColumns, isTable } from "drizzle-orm";
 import { loadFolioEnv } from "./lib/env.mjs";
+import { recordHeroTour } from "./lib/hero-tour.mjs";
 
 loadFolioEnv();
 const mode = process.env.FOLIO_SCREENSHOT_MODE;
@@ -149,7 +150,10 @@ try {
   const only = new Set((process.env.FOLIO_SCREENSHOT_ONLY ?? "").split(",").map(name => name.trim()).filter(Boolean));
   const unknown = [...only].filter(name => !screens.some(screen => screen.name === name));
   if (unknown.length) throw new Error(`FOLIO_SCREENSHOT_ONLY names an unknown screen: ${unknown.join(", ")}`);
-  for (const screen of only.size ? screens.filter(screen => only.has(screen.name)) : screens) {
+  // FOLIO_RECORD_TOUR=1 records the landing-page hero loop instead of taking screenshots. The raw video is
+  // written to FOLIO_TOUR_OUT (default: the system temp folder); encode it with ffmpeg afterwards.
+  const recordTour = process.env.FOLIO_RECORD_TOUR === "1";
+  for (const screen of recordTour ? [] : only.size ? screens.filter(screen => only.has(screen.name)) : screens) {
     if (interrupted) throw new Error("Capture interrupted.");
     await page.goto(`${base}${screen.path}`, { waitUntil: "domcontentloaded", timeout: 90_000 });
     if (screen.view) { await page.locator(".tk-views").waitFor({ timeout: 60_000 }); await page.locator(".tk-views").getByRole("button", { name: screen.view, exact: true }).click(); }
@@ -176,6 +180,12 @@ try {
     files.push(file); console.log(`Captured ${file}`);
   }
   await context.close();
+  if (recordTour) {
+    const outDir = process.env.FOLIO_TOUR_OUT || join(tmpdir(), `folio-video-${THEME}`);
+    const video = await recordHeroTour({ browser, base, token, theme: THEME, outDir });
+    console.log(`Hero tour recorded: ${video}`);
+    if (process.exitCode) throw new Error("The hero tour did not finish.");
+  }
   captured = true;
 } catch (error) {
   console.error("Screenshot generation failed:", error instanceof Error ? error.message : error);

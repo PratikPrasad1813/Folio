@@ -181,7 +181,8 @@
 /* Decorative marks (Notion-style hand-drawn punctuation) */
 .fl-mark { position: absolute; pointer-events: none; }
 .fl-mark.is-squiggle { top: 30px; left: calc(50% - 470px); color: var(--fl-coral); opacity: .8; }
-.fl-mark.is-sparkle { top: 84px; right: calc(50% - 440px); color: var(--fl-marigold); }
+/* The marks sit just OUTSIDE the product frame so they never cover buttons in the app tour. */
+.fl-mark.is-sparkle { top: 70px; right: calc(50% - 490px); color: var(--fl-marigold); }
 .fl-mark.is-ring { bottom: 190px; left: calc(50% - 500px); width: 34px; height: 34px; border: 2px solid var(--fl-sky); border-radius: 9999px; opacity: .55; }
 .fl-mark.is-dot { bottom: 240px; right: calc(50% - 460px); width: 12px; height: 12px; border-radius: 9999px; background: var(--fl-marigold); opacity: .7; }
 
@@ -391,7 +392,7 @@
 .fl-cal-event + .fl-cal-event { border-top: 1px solid rgba(0,0,0,.05); }
 .fl-cal-date {
   display: flex; flex-direction: column; align-items: center; justify-content: center;
-  width: 46px; height: 36px; border-radius: 8px; flex-shrink: 0; background: var(--fl-sky-tint); color: #1c6fb5;
+  width: 54px; height: 38px; border-radius: 8px; flex-shrink: 0; background: var(--fl-sky-tint); color: #1c6fb5;
 }
 .fl-cal-date b { font-size: 13px; font-weight: 700; line-height: 1; }
 .fl-cal-date small { font-size: 8.5px; font-weight: 600; letter-spacing: .05em; margin-top: 2px; white-space: nowrap; }

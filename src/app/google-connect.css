@@ -105,3 +105,8 @@
 .gcd-button:hover { background: var(--ink-hover); }
 .gcd-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .gcd-card small { display: block; margin-top: 16px; color: var(--muted); font-size: 12.5px; line-height: 1.55; }
+.gcd-button { cursor: pointer; border: 0; }
+.gcd-button:disabled { opacity: 0.6; cursor: wait; }
+.gcd-link { display: block; margin: 14px auto 0; border: 0; background: none; color: var(--text-soft); font: inherit; font-size: 13.5px; text-decoration: underline; cursor: pointer; }
+.gcd-spin { animation: gcd-turn 0.9s linear infinite; margin-right: 8px; vertical-align: -2px; }
+@keyframes gcd-turn { to { transform: rotate(360deg); } }

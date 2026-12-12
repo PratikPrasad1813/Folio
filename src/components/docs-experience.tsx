@@ -30,7 +30,8 @@ const SEARCH_TERMS: Record<string, string> = {
   migrations: "drizzle-kit generate push migration lifecycle schema verification database init",
   sessions: "scrypt password hashing session tokens HTTP-only cookies timing safe",
   "web-oauth": "Google GitHub OAuth PKCE state verified email account linking callback",
-  "desktop-auth": "folio protocol deep link Rust single instance plugin opener one-time handoff",
+  "desktop-auth": "folio protocol deep link Rust single instance plugin opener one-time handoff approve confirmation",
+  hardening: "V3.0 request checks same-origin CSRF rate limit proxy hops Turnstile CSP HSTS demo workspace security.txt",
   "projects-milestones": "project health progress completed milestone percentage archive deadline",
   "task-management": "Kanban drag drop board keyboard shortcuts dense list batch actions status ordering",
   ideas: "idea incubator scratchpad convert promote project transaction milestones subtasks",
@@ -60,6 +61,7 @@ const SEARCH_TERMS: Record<string, string> = {
   "dev-checks": "npm run dev lint typecheck build tests test:desktop-sync db:verify local development",
   screenshots: "Playwright screenshots folio_screenshots FOLIO_SCREENSHOT_MODE landing page images demo workspace",
   contributing: "contribute pull request fork Apache 2.0 licence NOTICE OFL fonts security report",
+  legal: "terms of service privacy policy EULA exceptions warranty liability indemnification BYOK AI Google Limited Use self-hosting",
   troubleshooting: "fix error redirect_uri_mismatch Module not found cron error SmartScreen reminders never arrive plain English",
 };
 

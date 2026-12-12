@@ -9,7 +9,9 @@
 import { db } from "@/db";
 import { databaseOutage } from "@/lib/api-errors";
 import { users } from "@/db/schema";
-import { allowAuthAttempt, hashPassword, publicUser, requestOrigin } from "@/lib/auth";
+import { allowAuthAttempt, allowRate, hashPassword, publicUser, emailOrigin, securityLog } from "@/lib/auth";
+import { clientIp } from "@/lib/request-origin";
+import { turnstileConfig } from "@/lib/turnstile";
 import { corsJson, desktopCorsPreflight, mintDesktopSessionToken } from "@/lib/sync-auth";
 import { onAccountCreated } from "@/lib/account-events";
 
@@ -47,7 +49,17 @@ export async function POST(request: Request) {
     return corsJson(request, { error: "Use a password between 8 and 128 characters." }, 400);
   }
 
+  // The desktop window cannot show the website's "are you a person?" check, so when the site
+  // turns that check on, new accounts are made on the website instead.
+  if (turnstileConfig()) {
+    return corsJson(request, { error: "To keep Folio free of spam, new accounts are created on the Folio website. Create your account there, then sign in here." }, 403);
+  }
+
   try {
+    if (!await allowRate(`signup:${clientIp(request)}`, 10, 60 * 60_000)) {
+      securityLog("desktop sign-up rate limit reached", request);
+      return corsJson(request, { error: "Too many new accounts from this connection. Please try again in an hour." }, 429);
+    }
     if (!await allowAuthAttempt(request, "credentials") || !await allowAuthAttempt(request, "credentials-email", email)) {
       return corsJson(request, { error: "Too many attempts. Please try again in 15 minutes." }, 429);
     }
@@ -73,7 +85,7 @@ export async function POST(request: Request) {
     const { token, expiresAt } = await mintDesktopSessionToken(user.id);
 
     try {
-      await onAccountCreated({ user, appOrigin: requestOrigin(request) });
+      await onAccountCreated({ user, appOrigin: emailOrigin(request) });
     } catch (e) {
       console.warn("Desktop welcome event notice:", e instanceof Error ? e.name : "error");
     }

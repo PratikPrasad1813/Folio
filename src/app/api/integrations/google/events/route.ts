@@ -1,7 +1,7 @@
 import { desktopCorsPreflight, withDesktopCors } from "@/lib/sync-auth";
-import { eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { db } from "@/db";
-import { googleAccounts, googleEvents } from "@/db/schema";
+import { googleAccounts, googleEvents, tasks } from "@/db/schema";
 import { requireUser, sameOrigin } from "@/lib/auth";
 import { GoogleError, createEvent } from "@/lib/google";
 import { accessTokenFor, loadAccount, readEvents, syncAccount } from "@/lib/calendar-sync";
@@ -10,6 +10,7 @@ export const dynamic = "force-dynamic";
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const RFC3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 /** Google events for a date range, read from Folio's mirror (no live Google call). */
 async function handleGET(request: Request) {
@@ -48,6 +49,15 @@ async function handlePOST(request: Request) {
   }
   const taskId = typeof body.taskId === "string" && body.taskId ? body.taskId : null;
   const timeZone = typeof body.timeZone === "string" && body.timeZone ? body.timeZone : null;
+
+  // Check the linked task BEFORE anything is created in Google. Otherwise a bad id would
+  // fail the database insert after the event already exists, and a retry would duplicate it.
+  if (taskId) {
+    const [ownedTask] = UUID.test(taskId)
+      ? await db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.id, taskId), eq(tasks.userId, user.id), isNull(tasks.deletedAt))).limit(1)
+      : [];
+    if (!ownedTask) return Response.json({ error: "That task isn’t in your workspace. Pick a task from your own list and try again." }, { status: 400 });
+  }
 
   try {
     const { client } = await accessTokenFor(account);

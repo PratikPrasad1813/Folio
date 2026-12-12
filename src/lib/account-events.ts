@@ -10,7 +10,8 @@ import { sendRenderedEmail, sendWelcomeEmailOnce, type EmailSendResult } from "@
 
 export async function onAccountCreated(options: {
   user: FolioUser;
-  appOrigin: string;
+  /** The site's public address. `null` (no APP_URL set in production) means: send no emails. */
+  appOrigin: string | null;
 }): Promise<{ emailResult: EmailSendResult }> {
   const { user, appOrigin } = options;
   const greetingName = personalAddress(user.name, user.personal);
@@ -36,6 +37,7 @@ export async function onAccountCreated(options: {
     console.error("Welcome notification could not be recorded:", error instanceof Error ? error.name : "Error");
   }
 
+  if (!appOrigin) return { emailResult: { sent: false, skipped: "no_public_address" } };
   const emailResult = await sendWelcomeEmailOnce({ userId: user.id, appOrigin });
   return { emailResult };
 }
@@ -66,7 +68,8 @@ export async function onEmailVerified(options: { user: FolioUser }): Promise<voi
 
 export async function onPasswordChanged(options: {
   user: FolioUser;
-  appOrigin: string;
+  /** The site's public address. `null` (no APP_URL set in production) means: send no emails. */
+  appOrigin: string | null;
   changedAt?: Date;
 }): Promise<{ emailResult: EmailSendResult }> {
   const { user, appOrigin } = options;
@@ -94,6 +97,7 @@ export async function onPasswordChanged(options: {
     console.error("Password update notification could not be recorded:", error instanceof Error ? error.name : "Error");
   }
 
+  if (!appOrigin) return { emailResult: { sent: false, skipped: "no_public_address" } };
   const rendered = buildPasswordChangedEmail({
     name: user.name,
     email: user.email,
@@ -108,7 +112,8 @@ export async function onProviderLinked(options: {
   user: FolioUser;
   provider: "google" | "github";
   providerEmail: string;
-  appOrigin: string;
+  /** The site's public address. `null` (no APP_URL set in production) means: send no emails. */
+  appOrigin: string | null;
 }): Promise<{ emailResult: EmailSendResult }> {
   const { user, provider, providerEmail, appOrigin } = options;
   const providerLabel = provider === "google" ? "Google" : "GitHub";
@@ -134,6 +139,7 @@ export async function onProviderLinked(options: {
     console.error("Provider link notification could not be recorded:", error instanceof Error ? error.name : "Error");
   }
 
+  if (!appOrigin) return { emailResult: { sent: false, skipped: "no_public_address" } };
   const rendered = buildProviderLinkedEmail({
     name: user.name,
     email: user.email,
@@ -149,7 +155,8 @@ export async function onGoogleCalendarConnected(options: {
   user: FolioUser;
   googleEmail: string;
   writeEnabled: boolean;
-  appOrigin: string;
+  /** The site's public address. `null` (no APP_URL set in production) means: send no emails. */
+  appOrigin: string | null;
 }): Promise<{ emailResult: EmailSendResult }> {
   const { user, googleEmail, writeEnabled, appOrigin } = options;
 
@@ -174,6 +181,7 @@ export async function onGoogleCalendarConnected(options: {
     console.error("Calendar integration notification could not be recorded:", error instanceof Error ? error.name : "Error");
   }
 
+  if (!appOrigin) return { emailResult: { sent: false, skipped: "no_public_address" } };
   const rendered = buildCalendarConnectedEmail({
     name: user.name,
     email: user.email,

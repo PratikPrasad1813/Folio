@@ -13,18 +13,35 @@ const ALGORITHM = "aes-256-gcm";
 const VERSION = "v1";
 const SALT = "folio.google.tokens.v1";
 
-function secretMaterial(): string {
+/** Shown when a production server has no key of its own. */
+export const NO_ENCRYPTION_KEY_MESSAGE =
+  "This Folio server has no encryption key set, so it cannot connect accounts safely. The person who runs it needs to set FOLIO_ENCRYPTION_KEY (a random secret of 32 or more characters) and restart it.";
+
+/**
+ * The server's own secret. Production never invents one: a key worked out from
+ * other settings is only as secret as those settings. Local development and
+ * tests get a throwaway so a first run needs no setup.
+ */
+function secretMaterial(): string | null {
   const dedicated = process.env.FOLIO_ENCRYPTION_KEY ?? process.env.TOKEN_ENCRYPTION_KEY;
   if (dedicated && dedicated.length >= 16) return dedicated;
-  // No dedicated key configured: derive a stable per-deployment key instead of
-  // storing plaintext tokens. Set FOLIO_ENCRYPTION_KEY in production so rotating
-  // the database URL doesn't invalidate stored credentials.
+  if (process.env.NODE_ENV === "production") return null;
   return `${process.env.DATABASE_URL ?? "folio-local"}::folio-token-key`;
+}
+
+export function hasEncryptionKey(): boolean {
+  return secretMaterial() !== null;
+}
+
+function requiredSecret(): string {
+  const material = secretMaterial();
+  if (!material) throw new Error(NO_ENCRYPTION_KEY_MESSAGE);
+  return material;
 }
 
 let cachedKey: Buffer | null = null;
 function key(): Buffer {
-  if (!cachedKey) cachedKey = scryptSync(secretMaterial(), SALT, 32);
+  if (!cachedKey) cachedKey = scryptSync(requiredSecret(), SALT, 32);
   return cachedKey;
 }
 
@@ -53,25 +70,22 @@ export function openToken(payload: string | null | undefined): string | null {
   }
 }
 
-function signingSecret() {
-  return process.env.FOLIO_ENCRYPTION_KEY ?? process.env.TOKEN_ENCRYPTION_KEY ?? `${process.env.DATABASE_URL ?? "folio-local"}::folio-csrf`;
-}
-
 /**
  * Signed OAuth state payload. Google's `state` parameter plus PKCE verifier both
  * travel in one HttpOnly cookie, so a forged or replayed callback fails closed.
  */
 export function signState(data: Record<string, unknown>): string {
   const body = Buffer.from(JSON.stringify(data), "utf8").toString("base64url");
-  const mac = createHmac("sha256", signingSecret()).update(body).digest("base64url");
+  const mac = createHmac("sha256", requiredSecret()).update(body).digest("base64url");
   return `${body}.${mac}`;
 }
 
 export function verifyState(signed: string | undefined | null): Record<string, unknown> | null {
   if (!signed) return null;
   const [body, mac] = signed.split(".");
-  if (!body || !mac) return null;
-  const expected = createHmac("sha256", signingSecret()).update(body).digest("base64url");
+  const secret = secretMaterial();
+  if (!body || !mac || !secret) return null;
+  const expected = createHmac("sha256", secret).update(body).digest("base64url");
   const a = Buffer.from(mac), b = Buffer.from(expected);
   if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
   try {

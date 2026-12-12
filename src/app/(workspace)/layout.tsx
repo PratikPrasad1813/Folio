@@ -5,6 +5,8 @@ import { redirect } from "next/navigation";
 import Workspace from "@/components/workspace";
 import { currentUser, safeDestination } from "@/lib/auth";
 import { DesktopSessionGate } from "@/components/desktop/desktop-session-gate";
+import { DemoBanner } from "@/components/demo-banner";
+import { isDemoUser } from "@/lib/demo-account";
 
 /**
  * Desktop builds (NEXT_PUBLIC_DESKTOP_BUILD=1 → static export) have no
@@ -40,5 +42,5 @@ export default async function WorkspaceLayout({ children }: { children: ReactNod
   const preference = user.personal?.theme || "system";
   const selected = ["light", "dark", "system"].includes(preference) ? preference : "system";
   const boot = `(function(){var p=${JSON.stringify(selected)};var t=p==='system'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):p;document.documentElement.dataset.theme=t;document.documentElement.dataset.themePreference=p;document.documentElement.style.colorScheme=t;})();`;
-  return <><script dangerouslySetInnerHTML={{ __html: boot }}/><Workspace>{children}</Workspace></>;
+  return <><script dangerouslySetInnerHTML={{ __html: boot }}/><Workspace>{children}</Workspace>{isDemoUser(user) && <DemoBanner/>}</>;
 }
