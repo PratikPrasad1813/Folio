@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { PublicHeader, PublicFooter, GITHUB_REPO_URL } from "@/components/public-site";
+import { DESKTOP_APP_VERSION, RELEASE_LABEL } from "@/lib/desktop-downloads";
+import { CLOUD_PROVIDER_NAMES, LOCAL_PROVIDER_NAMES } from "@/lib/folio-ai/provider-names";
 
 export const metadata: Metadata = {
-  title: "Privacy Policy — Folio V3.0",
+  title: `Privacy Policy — Folio V${RELEASE_LABEL}`,
   description:
-    "Comprehensive Privacy Policy for Folio V3.0 detailing data collection, AES-256-GCM encryption, BYOK AI transfers, Google Calendar Limited Use, retention schedules, account deletion, and exceptions.",
+    `Comprehensive Privacy Policy for Folio V${RELEASE_LABEL} detailing data collection, AES-256-GCM encryption, BYOK AI transfers, local-user mode, Google Calendar Limited Use, retention schedules, account deletion, and exceptions.`,
 };
 
 const SECTIONS = [
@@ -28,7 +30,7 @@ export default function PrivacyPage() {
     <div className="public-site">
       <PublicHeader />
       <main className="lp-legal">
-        <span className="lp-eyebrow">PRIVACY &amp; DATA GOVERNANCE · FOLIO V3.0</span>
+        <span className="lp-eyebrow">PRIVACY &amp; DATA GOVERNANCE · FOLIO V{RELEASE_LABEL}</span>
         <h1>
           Your work is personal.
           <br />
@@ -37,17 +39,17 @@ export default function PrivacyPage() {
         <p className="legal-lead">
           Folio is built around an account-scoped personal workspace with zero third-party
           advertising trackers and zero data brokering. This Privacy Policy describes—precisely and
-          exhaustively, grounded in Folio V3.0&rsquo;s source code—what data is collected, how it
+          exhaustively, grounded in Folio V{RELEASE_LABEL}&rsquo;s source code—what data is collected, how it
           is encrypted and processed, when it leaves our servers, how long it is kept, and every
           technical or legal exception that applies.
         </p>
 
         <div className="legal-meta" role="note" aria-label="Document metadata">
           <span>
-            <strong>Version:</strong> Folio V3.0 (<code>3.0.0</code>)
+            <strong>Version:</strong> Folio V{RELEASE_LABEL} (<code>{DESKTOP_APP_VERSION}</code>)
           </span>
           <span>
-            <strong>Effective Date:</strong> December 12, 2026
+            <strong>Effective Date:</strong> December 18, 2026
           </span>
           <span>
             <strong>Source Audit:</strong> <code>src/db/schema.ts</code> &amp;{" "}
@@ -190,9 +192,8 @@ export default function PrivacyPage() {
           <h2>4. Folio AI, BYOK Keys &amp; Third-Party Transfers</h2>
           <p>
             4.1 <strong>Bring-Your-Own-Key (BYOK) Data Flow.</strong> Folio ships no central AI
-            provider key. When you configure an API key in AI Settings (for{" "}
-            <strong>Anthropic</strong>, <strong>OpenAI</strong>, <strong>OpenRouter</strong>, or{" "}
-            <strong>Google AI Studio</strong>) and send a message in Folio AI, our authenticated
+            provider key. When you configure an API key in AI Settings (for {CLOUD_PROVIDER_NAMES})
+            and send a message in Folio AI, our authenticated
             server route (<code>/api/ai/generate</code> or <code>/api/ai/plan</code>) transmits to
             your chosen provider:
           </p>
@@ -206,7 +207,13 @@ export default function PrivacyPage() {
               A live workspace snapshot read at request time: today&rsquo;s date/time in your
               timezone, active projects and milestone progress, open tasks (overdue first) and
               subtasks, recent weekly completions, ideas, daily workload counts, and—if Google
-              Calendar is connected—the next 7 days of calendar events.
+              Calendar is connected—the next 7 days of calendar events; and
+            </li>
+            <li>
+              Any pictures, PDFs, sound or text files you attach to that message, and only when the
+              model you picked accepts them. Folio does not keep attached files: they travel with
+              the request, a copy stays on your own device for follow-up questions, and only the
+              file names are saved with the chat.
             </li>
           </ul>
           <p>
@@ -248,6 +255,32 @@ export default function PrivacyPage() {
               delete copies already transmitted to your external AI provider.
             </li>
           </ul>
+          <p>
+            4.4 <strong>Folio Local User (desktop app).</strong> If you open the desktop app and
+            choose <em>Folio local user</em>, you have no Folio account and Folio&rsquo;s servers
+            receive none of your data. Your projects, tasks, ideas, profile and AI chats are stored
+            in a database on your computer only. Your AI key is kept in your computer&rsquo;s
+            password store (Windows Credential Manager, macOS Keychain or the Linux secret
+            service), or, if the computer has none, in a private file in the app&rsquo;s data
+            folder. When you use Folio AI, the app sends your prompt, the workspace snapshot above
+            and any attached files <strong>straight from your computer to your chosen AI
+            provider</strong>; nothing passes through Folio. The provider&rsquo;s own privacy terms
+            apply to that request exactly as in 4.3. Calendar sync and reminders need a Folio
+            account and are not available in this mode. If you later sign in to an account, the app
+            asks before it adds any of your local work to it.
+          </p>
+          <p>
+            4.5 <strong>Local AI apps (optional).</strong> In the desktop app you may instead point
+            Folio AI at {LOCAL_PROVIDER_NAMES} running on your own computer. Folio then talks to
+            that app on your computer and no AI provider receives your prompts. These apps are
+            optional and are not part of Folio.
+          </p>
+          <p>
+            4.6 <strong>Model lists.</strong> To show which models each provider currently offers,
+            and what each can do (attachments, thinking levels), Folio asks the provider for its
+            model list with your key and reads a public, openly maintained model directory
+            (models.dev). Those requests contain no part of your workspace, prompts or files.
+          </p>
         </section>
 
         <section id="google-oauth">

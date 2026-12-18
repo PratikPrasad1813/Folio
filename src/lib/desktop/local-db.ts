@@ -25,6 +25,7 @@
 
 import Database from "@tauri-apps/plugin-sql";
 import type { PersonalPreferences } from "@/lib/personalization";
+import { isLocalMode } from "@/lib/desktop/local-mode";
 import type {
   Idea,
   Milestone,
@@ -182,6 +183,60 @@ const SCHEMA_STATEMENTS: string[] = [
     expires_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   )`,
+  // Only for a "Folio local user": the AI chats and everything else that lives on this computer alone.
+  `CREATE TABLE IF NOT EXISTS local_ai_conversations (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    message_count INTEGER NOT NULL DEFAULT 0,
+    last_message_at TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS local_ai_messages (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    conversation_id TEXT NOT NULL,
+    role TEXT NOT NULL,
+    content TEXT NOT NULL DEFAULT '',
+    generation_id TEXT,
+    generation_status TEXT,
+    plan TEXT,
+    results TEXT,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS local_ai_tasks (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    conversation_id TEXT NOT NULL,
+    generation_id TEXT NOT NULL,
+    user_message_id TEXT,
+    assistant_message_id TEXT,
+    prompt TEXT NOT NULL,
+    model_id TEXT NOT NULL,
+    status TEXT NOT NULL,
+    stage TEXT NOT NULL DEFAULT '',
+    partial_content TEXT NOT NULL DEFAULT '',
+    token_count INTEGER NOT NULL DEFAULT 0,
+    plan TEXT,
+    results TEXT,
+    error_message TEXT,
+    provider_request_started_at TEXT,
+    started_at TEXT NOT NULL,
+    heartbeat_at TEXT NOT NULL,
+    completed_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS local_kv (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS local_ai_messages_generation_idx ON local_ai_messages (user_id, generation_id) WHERE generation_id IS NOT NULL`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS local_ai_tasks_generation_idx ON local_ai_tasks (user_id, generation_id)`,
+  `CREATE INDEX IF NOT EXISTS local_ai_messages_chat_idx ON local_ai_messages (conversation_id, created_at)`,
+  `CREATE INDEX IF NOT EXISTS local_ai_tasks_chat_idx ON local_ai_tasks (conversation_id, created_at)`,
+  `CREATE INDEX IF NOT EXISTS local_ai_conversations_user_idx ON local_ai_conversations (user_id, last_message_at)`,
   `CREATE INDEX IF NOT EXISTS local_projects_user_idx ON local_projects (user_id, updated_at)`,
   `CREATE INDEX IF NOT EXISTS local_tasks_user_idx ON local_tasks (user_id, updated_at)`,
   `CREATE INDEX IF NOT EXISTS local_milestones_project_idx ON local_milestones (project_id)`,
@@ -292,6 +347,59 @@ export async function clearLocalMetadata(keys: readonly string[]): Promise<void>
 }
 
 /* ------------------------------------------------------------------ */
+/* local_kv (things that belong to this computer only)                 */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Small settings kept on this computer for a local user: who they are, their saved filters, which AI
+ * provider they chose. Unlike sync_metadata, signing in to an account or out of one never clears it.
+ */
+export const LOCAL_KV_KEYS = {
+  userId: "local_user_id",
+  profile: "local_profile",
+  activities: "local_activities",
+  aiKeys: "local_ai_keys",
+  aiPreferences: "local_ai_preferences",
+  filters: "local_saved_filters",
+  /** Work a local user added to an account, by kind, so it can be given back if it never reached the account. */
+  adopted: "local_adopted_work",
+} as const;
+
+export async function getLocalKv(key: string): Promise<string | null> {
+  const db = await getLocalDb();
+  const rows = await db.select<{ value: string }[]>("SELECT value FROM local_kv WHERE key = $1", [key]);
+  const value = rows[0]?.value;
+  return value === undefined || value === null ? null : String(value);
+}
+
+export async function setLocalKv(key: string, value: string): Promise<void> {
+  const db = await getLocalDb();
+  await db.execute(
+    "INSERT INTO local_kv (key, value) VALUES ($1, $2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+    [key, value],
+  );
+}
+
+export async function deleteLocalKv(key: string): Promise<void> {
+  const db = await getLocalDb();
+  await db.execute("DELETE FROM local_kv WHERE key = $1", [key]);
+}
+
+/** Reads a JSON value from local_kv; a missing or damaged value gives the fallback. */
+export async function getLocalKvJson<T>(key: string, fallback: T): Promise<T> {
+  try {
+    const raw = await getLocalKv(key);
+    return raw === null ? fallback : (JSON.parse(raw) as T);
+  } catch {
+    return fallback;
+  }
+}
+
+export async function setLocalKvJson(key: string, value: unknown): Promise<void> {
+  await setLocalKv(key, JSON.stringify(value));
+}
+
+/* ------------------------------------------------------------------ */
 /* table metadata                                                      */
 /* ------------------------------------------------------------------ */
 
@@ -319,6 +427,18 @@ export async function getLocalRow(kind: SyncEntityType, id: string): Promise<Loc
   const table = TABLES[kind];
   const rows = await db.select<LocalRow[]>(`SELECT * FROM ${table} WHERE id = $1 LIMIT 1`, [id]);
   return rows[0] ?? null;
+}
+
+/**
+ * The row, but only when it belongs to `userId`. On a computer that holds an account's work and a local user's
+ * work, a change made by id must never reach the other person's rows. A row with no owner recorded is treated
+ * as the current person's, so work saved by an older version is never locked out.
+ */
+export async function getOwnLocalRow(kind: SyncEntityType, id: string, userId: string): Promise<LocalRow | null> {
+  const row = await getLocalRow(kind, id);
+  if (!row) return null;
+  const owner = row.user_id === null || row.user_id === undefined ? "" : String(row.user_id);
+  return owner === "" || owner === userId ? row : null;
 }
 
 /* ------------------------------------------------------------------ */
@@ -533,7 +653,7 @@ export async function listLocalWorkspace(userId: string): Promise<LocalWorkspace
 
 export async function getCachedProfile(): Promise<User | null> {
   try {
-    const raw = await getLocalMetadata(META_KEYS.profile);
+    const raw = isLocalMode() ? await getLocalKv(LOCAL_KV_KEYS.profile) : await getLocalMetadata(META_KEYS.profile);
     if (raw) {
       const parsed: unknown = JSON.parse(raw);
       if (parsed && typeof parsed === "object" && typeof (parsed as User).id === "string") return parsed as User;
@@ -563,13 +683,18 @@ export async function getCachedProfile(): Promise<User | null> {
 }
 
 export async function setCachedProfile(profile: User): Promise<void> {
+  if (isLocalMode()) {
+    // A local user's profile belongs to this computer: it is kept where signing in or out of an account cannot reach it.
+    await setLocalKv(LOCAL_KV_KEYS.profile, JSON.stringify(profile));
+    return;
+  }
   await setLocalMetadata(META_KEYS.profile, JSON.stringify(profile));
   await setLocalMetadata(META_KEYS.userId, profile.id);
 }
 
 export async function getCachedActivities(): Promise<Activity[]> {
   try {
-    const raw = await getLocalMetadata(META_KEYS.activities);
+    const raw = isLocalMode() ? await getLocalKv(LOCAL_KV_KEYS.activities) : await getLocalMetadata(META_KEYS.activities);
     if (!raw) return [];
     const parsed: unknown = JSON.parse(raw);
     return Array.isArray(parsed) ? (parsed as Activity[]).filter((entry) => entry && typeof entry.id === "string") : [];
@@ -579,7 +704,9 @@ export async function getCachedActivities(): Promise<Activity[]> {
 }
 
 export async function setCachedActivities(activities: Activity[]): Promise<void> {
-  await setLocalMetadata(META_KEYS.activities, JSON.stringify(activities.slice(0, 40)));
+  const text = JSON.stringify(activities.slice(0, 40));
+  if (isLocalMode()) await setLocalKv(LOCAL_KV_KEYS.activities, text);
+  else await setLocalMetadata(META_KEYS.activities, text);
 }
 
 /* ------------------------------------------------------------------ */
@@ -610,6 +737,8 @@ export interface PendingProfilePatch {
  * offline edits from clobbering each other.
  */
 export async function markLocalProfilePending(patch: PendingProfilePatch): Promise<void> {
+  // A local user has no account to send changes to.
+  if (isLocalMode()) return;
   const existingRaw = await getLocalMetadata(META_KEYS.profilePending);
   let existing: PendingProfilePatch = {};
   if (existingRaw) {
@@ -694,6 +823,8 @@ export async function enqueueMutation(
   payload: SyncEntityRow,
   updatedAt: string,
 ): Promise<void> {
+  // A local user's work stays on this computer, so there is nothing to send anywhere later.
+  if (isLocalMode()) return;
   const db = await getLocalDb();
   const id = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
   await db.execute(
@@ -898,14 +1029,46 @@ export async function clearLocalAuth(): Promise<void> {
  * on this device (the local cache must never mix two users' rows) and by
  * "sign out". Unsynced local edits of the previous account are discarded —
  * they cannot be pushed under the new session for security reasons.
+ * Work that belongs to a "Folio local user" on this computer is left alone.
  */
+const ADOPTED_TABLES: Record<string, string> = {
+  projects: "local_projects",
+  milestones: "local_milestones",
+  tasks: "local_tasks",
+  subtasks: "local_subtasks",
+  ideas: "local_ideas",
+};
+
+/**
+ * Work a local user added to an account but that has not been sent yet goes back to them. Without this,
+ * signing out (or switching account) before the first sync would delete it from this computer while it
+ * never reached the account, and it would be gone from both.
+ */
+async function returnUnsentAdoptedWork(localUserId: string): Promise<void> {
+  const db = await getLocalDb();
+  const adopted = await getLocalKvJson<Record<string, string[]> | null>(LOCAL_KV_KEYS.adopted, null);
+  if (!adopted || typeof adopted !== "object") return;
+  const waiting = await db.select<{ entity_type: string; entity_id: string }[]>("SELECT entity_type, entity_id FROM sync_queue");
+  const unsent = new Set(waiting.map(entry => `${entry.entity_type}:${entry.entity_id}`));
+  for (const [kind, ids] of Object.entries(adopted)) {
+    const table = ADOPTED_TABLES[kind];
+    if (!table || !Array.isArray(ids)) continue;
+    for (const id of ids) {
+      if (unsent.has(`${kind}:${id}`)) await db.execute(`UPDATE ${table} SET user_id = $1 WHERE id = $2`, [localUserId, String(id)]);
+    }
+  }
+  await deleteLocalKv(LOCAL_KV_KEYS.adopted);
+}
+
 export async function wipeLocalDatabase(): Promise<void> {
   const db = await getLocalDb();
-  await db.execute("DELETE FROM local_projects");
-  await db.execute("DELETE FROM local_tasks");
-  await db.execute("DELETE FROM local_milestones");
-  await db.execute("DELETE FROM local_subtasks");
-  await db.execute("DELETE FROM local_ideas");
+  // A local user's work on this computer is never part of an account, so it is never wiped with one.
+  const keep = await getLocalKv(LOCAL_KV_KEYS.userId);
+  if (keep) await returnUnsentAdoptedWork(keep);
+  for (const table of ["local_projects", "local_tasks", "local_milestones", "local_subtasks", "local_ideas"]) {
+    if (keep) await db.execute(`DELETE FROM ${table} WHERE user_id != $1`, [keep]);
+    else await db.execute(`DELETE FROM ${table}`);
+  }
   await db.execute("DELETE FROM sync_queue");
   await db.execute("DELETE FROM sync_metadata");
   await setLocalMetadata(META_KEYS.schemaVersion, String(LOCAL_SCHEMA_VERSION));

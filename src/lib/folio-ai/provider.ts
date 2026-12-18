@@ -1,6 +1,8 @@
 import type { AIProgress } from "@/lib/folio-ai/types";
+import type { Attachment } from "@/lib/folio-ai/attachments";
+import type { ThinkingRequest } from "@/lib/folio-ai/model-info";
 
-export interface ChatMessage { role: "system" | "user" | "assistant"; content: string }
+export interface ChatMessage { role: "system" | "user" | "assistant"; content: string; attachments?: Attachment[] }
 export interface AIProvider {
   readonly providerId: string;
   readonly inferenceLocation: "hosted";
@@ -17,6 +19,8 @@ export interface AIProvider {
     onReplace?: (text: string) => void,
     /** True when this asks the AI to carry on a reply that was cut off. */
     resume?: boolean,
+    /** How hard to think; left out for "Auto". */
+    thinking?: ThinkingRequest,
   ): Promise<{ text: string; outputTokens: number; promptTokens?: number }>;
   interrupt(): Promise<void>;
   resetConversation(): Promise<void>;

@@ -3,6 +3,47 @@
 Folio versions follow `V<major>.<minor>`: every release bumps the minor number (V1.1 → V1.2 → V1.3 …) and a major release moves to the next whole number (V2).
 The version lives in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, `package.json` and `src/lib/desktop-downloads.ts` (installer file names).
 
+## V3.1 — 2026-12-18
+
+The "world class AI" release. Folio AI now works with fourteen AI providers (including Sarvam AI, made in India), lists each provider's current models by itself, offers attachments and thinking levels only where a model really has them, and has a new full-height panel inside the workspace. The desktop app can be used without any account ("Folio local user"), with everything kept on your computer. The landing page shows every provider's logo and was polished for phones and tablets. Installers and the website are version `3.1.0`. This version adds one database migration (`0016_byok_more_providers`); it runs by itself on the first request.
+
+### Added
+- **Folio local user (desktop app).** On first run you can sign in with email, Google or GitHub, or choose "Folio local user". A local user has no account: projects, tasks, ideas, the profile and AI chats are stored on the computer only, nothing is synced and Folio's servers receive nothing. Folio AI works through the same engine as before, but runs on the device and talks **straight from the computer to your AI provider**. The key is kept in the computer's password store (Windows Credential Manager, macOS Keychain, Linux secret service), or in a private file when there is no password store. Calendar and reminders need an account, and the app says so in plain words. If a local user later signs in to an account, the app asks before adding the local work to it. "Delete my data" in Settings removes the local database, attached-file copies and saved keys.
+- **Ollama and LM Studio (optional, desktop).** If one is installed and running, a local user can use it, and no provider receives their prompts. If it is not installed, Folio explains that this is optional and points to the cloud providers.
+- **Fourteen cloud AI providers:** Anthropic (Claude), OpenAI (ChatGPT), Google (Gemini), Sarvam AI, OpenRouter, Mistral, DeepSeek, Z.ai (GLM), Kimi, Qwen, MiniMax, xAI (Grok), Groq and Cohere. Adding a provider later is a change in one file, and every page that lists providers follows it.
+- **Sarvam AI, made in India.** AI Settings shows a "Folio recommends Sarvam AI" box with its real strengths (made in India, Indian languages, low cost billed in rupees, one key for other hosted models) and an honest privacy note with a link to Sarvam's policy.
+- **Models that keep up by themselves.** "Refresh list" asks the provider what the key can use, so new models appear and retired ones drop off. What each model can do comes from the public models.dev directory (read at run time, never typed in by hand).
+- **Attachments.** The attach button appears only when the model accepts files (pictures, PDFs, sound or text, up to five per message). Folio does not keep the files: they go with the request, a copy stays on your device for follow-up questions, and only the file names are saved with the chat.
+- **Thinking levels.** The thinking control appears only for models that have thinking, and offers the levels that model has.
+- **A new Folio AI panel.** It lives inside the workspace with the sidebar visible (no more "Go back to Folio"), with a conversation list, a model picker with badges, and a new composer.
+- **Provider logo wall on the landing page,** with a "Made in India" Sarvam highlight, a note on the optional local apps and a trademark notice.
+- **Unit tests** for the AI action runner, attachments, thinking levels, model directory, provider catalog and Sarvam, plus a desktop test of 100+ checks (`verify-local-user.mjs`) that runs the whole local-user engine against a real SQLite database with a mocked provider.
+
+### Changed
+- **The landing page works better on phones and tablets.** The hero badge, the city line and the product tabs (now a swipeable strip) were fixed, the AI panel no longer overflows on narrow phones, the provider wall adapts from three columns up to two balanced rows, and the dark theme was checked. The page was not redesigned.
+- **Text about providers, version numbers and release names now comes from one place** (the provider catalog and `RELEASE_LABEL`), so the landing page, terms, privacy policy and docs cannot disagree with the app.
+- **Terms, privacy policy, installer terms, docs and README** describe the new providers, attachments, model lists and local-user mode, including that a provider's own privacy terms apply to what you send it.
+- **The release workflow now runs `npm run test:unit`** (every unit test) instead of a shorter hand-kept list, and the desktop test run includes the local-user test.
+- **Default OpenAI model** is `gpt-6-luna`, because OpenAI retires `gpt-4o` and `gpt-4o-mini` on 14 January 2027.
+
+### Fixed
+- **A page's "Found 3 matchs" style wording in AI replies** (the plural of "match", and "a idea" for "an idea") is correct now.
+- **AI settings no longer break when a saved provider is not in the code any more.** The database only checks that the provider name looks right.
+- **Local user privacy was tightened after a review.** The "local user" switch no longer flips to account mode if the app has trouble reading its own sign-in record, and only changes after an account sign-in was saved. Starting as a local user also clears any half-finished browser sign-in.
+- **Adding local work to an account can no longer lose it.** Each item is queued for the account first and moved second. If you sign out before the first sync has sent it, the unsent items go back to the local user instead of being removed from both places.
+- **"Delete my data" is now honest.** It removes saved AI keys first. If the computer's password store will not let one go (for example it is locked), Folio says which key is stuck, deletes nothing else and lets you try again. After deleting it also compacts the database file so deleted rows do not linger. Half-written key files are removed too.
+- **Attached-file copies are kept per mode.** Signing out of an account no longer removes a local user's copies, and deleting local data no longer touches an account's.
+- **Changes by id stay with their owner.** An account can no longer change or delete a local user's item on the same computer, and the reverse.
+- **The privacy wording on the sign-in and AI settings screens now says** that a short summary of your workspace (project names, task titles and similar) travels with each AI request to the provider you chose.
+
+### Notes
+- Users who saved OpenAI with `gpt-4o` or `gpt-4o-mini` should switch model in AI Settings before 14 January 2027.
+- The desktop app reads model information from `https://models.dev/api.json`. The address can be changed or switched off with `FOLIO_MODEL_DIRECTORY_URL` (`off` turns it off and Folio uses each provider's own list).
+- On Windows, "Delete the application data" in the uninstaller does not remove AI keys held in the Credential Manager; "Delete my data" inside the app does.
+- Not changed: signed-in users still keep their AI key encrypted on Folio's server (see the Terms, section 5.2).
+- Not changed from V3.0: the desktop window has no extra content-security policy (`csp` is `null`). It was left alone on purpose because tightening it without testing on real machines could break the app.
+- The real operating-system password store (Credential Manager, Keychain, Secret Service) and real provider calls were tested only with stand-ins here. Please try them on a real computer.
+
 ## V3.0 — 2026-12-11
 
 The security and reliability release. Folio went through a full pre-launch security review, the desktop sync was made safe against late and failed uploads, the landing page got a fresh set of pictures and a new video, and signing in has a one-click demo workspace. Installers and the website are version `3.0.0`. This version adds one database migration (`0015_sync_server_cursor`); it runs by itself on the first request.

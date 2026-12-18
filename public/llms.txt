@@ -13,5 +13,5 @@
 - **Task Management:** Kanban workflow boards and high-density task lists.
 - **Calendar Integration:** Bi-directional Google Calendar integration.
 - **Idea Board:** Fast thought capture with one-click conversion to active projects.
-- **Folio AI:** Bring-your-own-key assistant (Anthropic, OpenAI, OpenRouter or Google) that plans projects, milestones and tasks, and asks before anything changes.
+- **Folio AI:** Bring-your-own-key assistant (Claude (Anthropic), ChatGPT (OpenAI), Gemini (Google), Sarvam AI (made in India), OpenRouter, Mistral, DeepSeek, GLM (Z.ai), Kimi (Moonshot), Qwen, MiniMax, Grok (xAI), Groq and Cohere) that plans projects, milestones and tasks, and asks before anything changes. The desktop app also has a no-account local user mode.
 - **Open Source:** Self-hostable, transparent, privacy-centric alternative to Notion and ClickUp.

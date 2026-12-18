@@ -427,12 +427,7 @@ try {
 
   // Wait for running bar to appear, then navigate away to /projects via sidebar
   await page.locator(".fa-live-task-bar").waitFor({ timeout: 10_000 });
-  // The Folio AI page is full screen, so leave it with its "Back to Folio" button first.
-  const backToFolio = page.getByRole("button", { name: "Go back to Folio" });
-  if (await backToFolio.count()) {
-    await backToFolio.click();
-    await page.waitForURL(url => !url.pathname.startsWith("/ai"), { timeout: 15_000 });
-  }
+  // Folio AI sits inside the workspace, so the sidebar is right there.
   await page.getByRole("link", { name: "Projects" }).first().click();
   await page.waitForURL("**/projects", { timeout: 15_000 });
   await page.waitForTimeout(700);
@@ -524,7 +519,7 @@ try {
 
   await page.locator(".fa-task-error-card").waitFor({ timeout: 20_000 });
   await page.getByText("First part of the analysis before device error.").waitFor({ timeout: 10_000 });
-  await page.getByText("Partial output preserved").waitFor({ timeout: 10_000 });
+  await page.getByText("Partial output preserved", { exact: true }).waitFor({ timeout: 10_000 });
 
   // Switch provider back to normal mode and click "Retry task"
   await page.evaluate(() => {

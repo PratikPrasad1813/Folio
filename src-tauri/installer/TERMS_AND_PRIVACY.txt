@@ -1,8 +1,8 @@
 ================================================================================
-FOLIO DESKTOP WORKSPACE (V3.0 / 3.0.0)
+FOLIO DESKTOP WORKSPACE (V3.1 / 3.1.0)
 END USER LICENSE AGREEMENT, TERMS OF SERVICE & PRIVACY POLICY
 ================================================================================
-Effective Date: December 12, 2026
+Effective Date: December 18, 2026
 Copyright 2026 Pratik Prasad. Folio is open source software (Apache-2.0).
 
 PLEASE READ THIS ENTIRE AGREEMENT CAREFULLY BEFORE INSTALLING, COPYING, OR
@@ -68,7 +68,7 @@ C. LOCAL SQLITE STORAGE, OFFLINE MODE & SYNC CONFLICT EXCEPTIONS
    Offline desktop edits do not update server reminder timers automatically.
 
 D. UNSIGNED INSTALLERS, OS SECURITY WARNINGS & EXIT WATCHDOG
-1. UNSIGNED BINARY EXCEPTION: V3.0 desktop installers (.exe, .msi, .dmg, .deb,
+1. UNSIGNED BINARY EXCEPTION: V3.1 desktop installers (.exe, .msi, .dmg, .deb,
    .AppImage) are NOT commercially code-signed or Apple-notarized. Windows
    SmartScreen, macOS Gatekeeper, or antivirus software (e.g., McAfee, Norton,
    Windows Defender) may show publisher warnings or block/quarantine files. You
@@ -81,22 +81,32 @@ D. UNSIGNED INSTALLERS, OS SECURITY WARNINGS & EXIT WATCHDOG
 
 E. FOLIO AI (BYOK) & STRICT NON-RELIANCE EXCEPTIONS
 1. Bring-Your-Own-Key: Folio provides no central AI key and bills no AI usage.
-   You supply your own key for Anthropic, OpenAI, OpenRouter, or Google AI
-   Studio. Your provider's terms, rate limits, model changes, and ALL API
-   billing charges (including retries, repair passes, and reasoning tokens)
-   apply solely to you.
-2. KEY VAULT EXCEPTION: Saved AI keys are encrypted server-side with AES-256-GCM
+   You supply your own key for Anthropic, OpenAI, Google AI Studio, Sarvam AI,
+   OpenRouter, Mistral, DeepSeek, Z.ai (GLM), Kimi, Qwen, MiniMax, xAI (Grok),
+   Groq, or Cohere, or you may use Ollama or LM Studio on your own computer.
+   Your provider's terms, rate limits, model changes, and ALL API billing
+   charges (including retries, repair passes, and reasoning tokens) apply
+   solely to you.
+2. KEY VAULT EXCEPTION (signed-in accounts): Saved AI keys are encrypted server-side with AES-256-GCM
    (HKDF-SHA-256) using FOLIO_ENCRYPTION_KEY, but must be decrypted in server
    memory to call your provider. Anyone controlling both the server database
    and FOLIO_ENCRYPTION_KEY can access decrypted keys at runtime. Loss of
    FOLIO_ENCRYPTION_KEY without rotation support makes saved keys unreadable.
    Always configure provider-side spending caps and never enter passwords,
    financial secrets, or regulated IDs into AI prompts.
-3. AI ACCURACY & APPROVAL EXCEPTION: AI plans and estimates are probabilistic
+3. FOLIO LOCAL USER: If you choose "Folio local user" when you first open the
+   app, you have no Folio account. Your workspace and AI chats stay on this
+   computer only, your AI key is kept in the computer's password store (or, if
+   none exists, in a private file in the app's data folder), and Folio AI
+   requests go straight from this computer to your chosen provider without
+   passing through any Folio server. Uninstalling keeps this data unless you
+   tick "Delete the application data"; saved keys stay in the password store
+   until you use "Delete my data" in Settings.
+4. AI ACCURACY & APPROVAL EXCEPTION: AI plans and estimates are probabilistic
    and may be wrong, incomplete, or destructive. You must review every action
    plan before approving it. Approving a plan (especially deletions or calendar
    writes) makes it your direct instruction.
-4. NO PROFESSIONAL ADVICE: Folio AI is NOT medical, legal, financial, tax,
+5. NO PROFESSIONAL ADVICE: Folio AI is NOT medical, legal, financial, tax,
    engineering, mental-health, or emergency/safety advice.
 
 F. GOOGLE CALENDAR & THIRD-PARTY EXCEPTIONS

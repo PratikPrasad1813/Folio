@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { PublicHeader, PublicFooter, GITHUB_REPO_URL } from "@/components/public-site";
+import { DESKTOP_APP_VERSION, RELEASE_LABEL } from "@/lib/desktop-downloads";
+import { CLOUD_PROVIDER_NAMES, LOCAL_PROVIDER_NAMES } from "@/lib/folio-ai/provider-names";
 
 export const metadata: Metadata = {
-  title: "Terms of Service & EULA — Folio V3.0",
+  title: `Terms of Service & EULA — Folio V${RELEASE_LABEL}`,
   description:
-    "Comprehensive Terms of Service, End User License Agreement, Acceptable Use Policy, BYOK AI terms, third-party exceptions, warranty disclaimers, and limitations of liability for Folio V3.0.",
+    `Comprehensive Terms of Service, End User License Agreement, Acceptable Use Policy, BYOK AI terms, third-party exceptions, warranty disclaimers, and limitations of liability for Folio V${RELEASE_LABEL}.`,
 };
 
 const SECTIONS = [
@@ -32,7 +34,7 @@ export default function TermsPage() {
     <div className="public-site">
       <PublicHeader />
       <main className="lp-legal">
-        <span className="lp-eyebrow">LEGAL AGREEMENT · FOLIO V3.0</span>
+        <span className="lp-eyebrow">LEGAL AGREEMENT · FOLIO V{RELEASE_LABEL}</span>
         <h1>
           Terms of Service
           <br />
@@ -42,17 +44,17 @@ export default function TermsPage() {
           These Terms of Service, End User License Agreement, and Acceptable Use Policy
           (collectively, these &ldquo;<strong>Terms</strong>&rdquo;) govern your access to and use
           of the Folio web application, APIs, Demo Workspace, documentation, and Folio Desktop
-          client (version <code>3.0.0</code>). Please read every section—including all explicit
+          client (version <code>{DESKTOP_APP_VERSION}</code>). Please read every section—including all explicit
           exceptions, exclusions, disclaimers, and liability limits—carefully before creating an
           account, installing the software, or using any feature.
         </p>
 
         <div className="legal-meta" role="note" aria-label="Document metadata">
           <span>
-            <strong>Version:</strong> Folio V3.0 (<code>3.0.0</code>)
+            <strong>Version:</strong> Folio V{RELEASE_LABEL} (<code>{DESKTOP_APP_VERSION}</code>)
           </span>
           <span>
-            <strong>Effective Date:</strong> December 12, 2026
+            <strong>Effective Date:</strong> December 18, 2026
           </span>
           <span>
             <strong>Maintainer / Licensor:</strong> Pratik Prasad (Folio Open Source Project)
@@ -76,7 +78,7 @@ export default function TermsPage() {
 
         <div className="legal-callout">
           <p>
-            <strong>Important Legal Notice:</strong> Folio V3.0 is provided free of charge, as
+            <strong>Important Legal Notice:</strong> Folio V{RELEASE_LABEL} is provided free of charge, as
             open-source-backed software and a personal workspace service, on an{" "}
             <strong>&ldquo;AS IS&rdquo;</strong> and <strong>&ldquo;AS AVAILABLE&rdquo;</strong>{" "}
             basis. By clicking &ldquo;Create my workspace&rdquo;, &ldquo;Sign in&rdquo;, &ldquo;Try
@@ -111,7 +113,7 @@ export default function TermsPage() {
             may be terminated and deleted immediately without notice or liability.
           </p>
           <p>
-            1.3 <strong>Single-Person Personal Workspace Scope.</strong> Folio V3.0 is engineered as
+            1.3 <strong>Single-Person Personal Workspace Scope.</strong> Folio V{RELEASE_LABEL} is engineered as
             a single-user personal workspace. It is not designed for multi-tenant enterprise team
             administration, role-based access control across coworkers, HIPAA/PCI-DSS regulated
             workloads, or mission-critical operational control.
@@ -269,7 +271,7 @@ export default function TermsPage() {
           </ul>
           <p>
             4.3 <strong>Unsigned Installers, OS Warnings &amp; Antivirus Exceptions.</strong>{" "}
-            Official Folio Desktop V3.0 installers (Windows <code>.exe</code> / <code>.msi</code>,
+            Official Folio Desktop V{RELEASE_LABEL} installers (Windows <code>.exe</code> / <code>.msi</code>,
             macOS <code>.dmg</code>, Linux <code>.deb</code> / <code>.AppImage</code>) are{" "}
             <strong>not commercially code-signed or Apple-notarized</strong>. Operating systems and
             security tools (such as Windows SmartScreen, macOS Gatekeeper, McAfee, Norton, or
@@ -304,7 +306,10 @@ export default function TermsPage() {
           <p>
             5.1 <strong>Bring-Your-Own-Key (BYOK) Architecture.</strong> Folio AI operates
             exclusively on API keys that you obtain directly from third-party AI providers
-            (Anthropic, OpenAI, OpenRouter, or Google AI Studio) and configure in AI Settings. Folio
+            ({CLOUD_PROVIDER_NAMES}) and configure in AI Settings. In the desktop app&rsquo;s Folio
+            local user mode your key stays on your computer and requests go straight from your
+            computer to your provider, and you may instead use {LOCAL_PROVIDER_NAMES} on your own
+            computer. Folio
             provides no central AI key, guarantees no model availability, and imposes no separate
             Folio AI subscription or usage meter.
           </p>
@@ -512,7 +517,7 @@ export default function TermsPage() {
             </li>
           </ul>
           <p>
-            9.2 <strong>Prohibited High-Risk &amp; Regulated Data Exception.</strong> Folio V3.0 is
+            9.2 <strong>Prohibited High-Risk &amp; Regulated Data Exception.</strong> Folio V{RELEASE_LABEL} is
             not certified under HIPAA, PCI-DSS, SOC 2, ISO 27001, FedRAMP, or ITAR. You agree{" "}
             <strong>not</strong> to store payment card primary account numbers (PAN/CVV),
             government-regulated Protected Health Information (PHI), classified state secrets, or

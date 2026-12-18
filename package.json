@@ -1,6 +1,6 @@
 {
   "name": "folio",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "private": true,
   "license": "Apache-2.0",
   "scripts": {
@@ -22,14 +22,15 @@
     "test:account-deletion": "node scripts/test-account-deletion.mjs",
     "test:email-flag": "node scripts/test-email-feature-flag.mjs",
     "test:ai-tasks": "node scripts/test-ai-long-running.mjs",
-    "test:desktop-sync": "node --import ./scripts/desktop-sync/alias-register.mjs ./scripts/desktop-sync/verify-local-db.mjs && node --import ./scripts/desktop-sync/alias-register.mjs ./scripts/desktop-sync/verify-local-browse.mjs",
-    "test:unit": "npx --yes tsx --test src/lib/desktop/local-search.test.ts src/lib/desktop/api-base.test.ts src/lib/workspace-sync.test.ts src/lib/google-origin.test.ts src/lib/request-origin.test.ts src/lib/sync-safety.test.ts src/lib/folio-ai/mascot-mood.test.ts src/lib/folio-ai/byok-service.test.ts src/lib/folio-ai/key-rules.test.ts src/lib/folio-ai/provider-errors.test.ts src/lib/secret-vault.test.ts src/lib/folio-ai/intent-pipeline.test.ts src/lib/folio-ai/plan-preview.test.ts src/lib/folio-ai/planner.test.ts",
+    "test:desktop-sync": "node --import ./scripts/desktop-sync/alias-register.mjs ./scripts/desktop-sync/verify-local-db.mjs && node --import ./scripts/desktop-sync/alias-register.mjs ./scripts/desktop-sync/verify-local-browse.mjs && node --experimental-transform-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/desktop-sync/alias-register.mjs ./scripts/desktop-sync/verify-local-user.mjs",
+    "test:unit": "npx --yes tsx --test src/lib/desktop/local-search.test.ts src/lib/desktop/api-base.test.ts src/lib/workspace-sync.test.ts src/lib/google-origin.test.ts src/lib/request-origin.test.ts src/lib/sync-safety.test.ts src/lib/folio-ai/mascot-mood.test.ts src/lib/folio-ai/byok-service.test.ts src/lib/folio-ai/key-rules.test.ts src/lib/folio-ai/provider-errors.test.ts src/lib/secret-vault.test.ts src/lib/folio-ai/intent-pipeline.test.ts src/lib/folio-ai/plan-preview.test.ts src/lib/folio-ai/planner.test.ts src/lib/folio-ai/model-directory.test.ts src/lib/folio-ai/attachments.test.ts src/lib/folio-ai/thinking.test.ts src/lib/folio-ai/sarvam.test.ts src/lib/folio-ai/provider-catalog.test.ts src/lib/folio-ai/action-runner.test.ts",
     "test:e2e": "playwright test tests/folio.spec.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.7.0",
     "@tauri-apps/api": "^2.12.4",
     "@tauri-apps/plugin-deep-link": "^2.6.3",
+    "@tauri-apps/plugin-http": "~2.9.0",
     "@tauri-apps/plugin-opener": "^2.7.2",
     "@tauri-apps/plugin-sql": "^2.6.0",
     "dotenv": "17.3.1",
@@ -46,6 +47,7 @@
     "source-map-js": "^1.2.2"
   },
   "devDependencies": {
+    "@lobehub/icons-static-svg": "^1.107.0",
     "@playwright/test": "1.64.1",
     "@tailwindcss/postcss": "4.1.17",
     "@tauri-apps/cli": "^2.12.4",

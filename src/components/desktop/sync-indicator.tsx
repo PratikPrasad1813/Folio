@@ -11,7 +11,8 @@
  */
 
 import { useSyncExternalStore } from "react";
-import { CloudOff, Loader2, RefreshCw, ShieldCheck, TriangleAlert } from "lucide-react";
+import { CloudOff, HardDrive, Loader2, RefreshCw, ShieldCheck, TriangleAlert } from "lucide-react";
+import { isLocalMode } from "@/lib/desktop/local-mode";
 import { getSyncEngine } from "@/lib/desktop/sync-engine";
 import type { SyncState, SyncStatus } from "@/lib/desktop/sync-engine";
 
@@ -65,6 +66,15 @@ export function SyncIndicator() {
 
   if (!mounted) return <span className="sync-indicator sync-idle" />;
   if (!getSyncEngine()) return null;
+  // A local user has no account to sync with: say where their work is, instead of a sync state.
+  if (isLocalMode()) {
+    return (
+      <span className="sync-indicator sync-synced" title="Everything is saved on this computer only. Nothing is sent to Folio's servers." aria-label="Saved on this computer only">
+        <HardDrive size={12} aria-hidden="true" />
+        <span className="sync-label">On this computer</span>
+      </span>
+    );
+  }
 
   const status = engine;
   const meta = STATE_META[status.state];

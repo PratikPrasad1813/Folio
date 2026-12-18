@@ -3,35 +3,9 @@ import { db } from "@/db";
 import { folioAiPreferences } from "@/db/schema";
 import { ensureSchema } from "@/db/migrate";
 import type { AIPreferences, AssistantPresentation, AssistantStyle } from "@/lib/folio-ai/types";
-import { ASSISTANT_PRESENTATIONS, ASSISTANT_STYLES } from "@/lib/folio-ai/types";
+import { DEFAULT_AI_PREFERENCES } from "@/lib/folio-ai/preferences-shared";
 
-export const DEFAULT_AI_PREFERENCES: AIPreferences = {
-  assistantName: "Folio AI",
-  presentation: "neutral",
-  style: "friendly",
-  modelPreference: "automatic",
-  selectedModelId: null,
-};
-
-export function sanitizePreferences(input: Record<string, unknown>): Partial<AIPreferences> {
-  const patch: Partial<AIPreferences> = {};
-  if ("assistantName" in input) {
-    const name = typeof input.assistantName === "string" ? input.assistantName.trim() : "";
-    if (!name || name.length > 40 || /[\u0000-\u001f]/.test(name)) throw new Error("Assistant name must be 1–40 characters.");
-    patch.assistantName = name;
-  }
-  if ("presentation" in input) {
-    const value = input.presentation as AssistantPresentation;
-    if (!ASSISTANT_PRESENTATIONS.includes(value)) throw new Error("Choose a valid assistant presentation.");
-    patch.presentation = value;
-  }
-  if ("style" in input) {
-    const value = input.style as AssistantStyle;
-    if (!ASSISTANT_STYLES.includes(value)) throw new Error("Choose a valid communication style.");
-    patch.style = value;
-  }
-  return patch;
-}
+export { DEFAULT_AI_PREFERENCES, sanitizePreferences } from "@/lib/folio-ai/preferences-shared";
 
 export interface AIPreferencesResult {
   preferences: AIPreferences;

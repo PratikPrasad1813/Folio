@@ -564,7 +564,8 @@ export const folioAiKeys = pgTable("folio_ai_keys", {
 }, (t) => [
   uniqueIndex("folio_ai_keys_user_provider_idx").on(t.userId, t.provider),
   uniqueIndex("folio_ai_keys_one_active_idx").on(t.userId).where(sql`${t.active}`),
-  check("folio_ai_keys_provider_chk", sql`${t.provider} in ('anthropic', 'openai', 'openrouter', 'google')`),
+  // Which providers exist is decided by the provider catalog; the database only checks the shape.
+  check("folio_ai_keys_provider_chk", sql`${t.provider} ~ '^[a-z][a-z0-9-]{1,31}$'`),
 ]);
 
 // Stable provider identities, separate from Calendar OAuth credentials.

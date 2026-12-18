@@ -25,6 +25,7 @@ import {
   getCachedProfile,
   getLocalDb,
   getLocalRow,
+  getOwnLocalRow,
   insertLocalEntity,
   listLocalWorkspace,
   localRowToWire,
@@ -286,16 +287,16 @@ function describeChange(kind: Resource, method: "POST" | "PATCH" | "DELETE", val
 }
 
 /** Bump a parent project's updated_at (mirrors the server's touch behaviour). */
-async function touchProject(projectId: string | null): Promise<Project | null> {
-  if (!projectId) return null;
+async function touchProject(projectId: string | null, userId: string): Promise<Project | null> {
+  if (!projectId || !(await getOwnLocalRow("projects", projectId, userId))) return null;
   const updated = await updateLocalEntity("projects", projectId, {});
   if (!updated) return null;
   return wireToUiProject(updated as ProjectSyncRow);
 }
 
 /** Bump a parent task's updated_at (subtask edits count as task updates). */
-async function touchTask(taskId: string | null): Promise<{ id: string; updatedAt: string } | null> {
-  if (!taskId) return null;
+async function touchTask(taskId: string | null, userId: string): Promise<{ id: string; updatedAt: string } | null> {
+  if (!taskId || !(await getOwnLocalRow("tasks", taskId, userId))) return null;
   const updated = await updateLocalEntity("tasks", taskId, {});
   return updated ? { id: updated.id, updatedAt: updated.updated_at } : null;
 }
@@ -382,7 +383,7 @@ export async function desktopMutate(
     else if (kind === "tasks") row = taskFromValues(values, profile.id);
     else if (kind === "milestones") row = milestoneFromValues(values, profile.id);
     else if (kind === "subtasks") {
-      const parent = await getLocalRow("tasks", String(values.taskId ?? ""));
+      const parent = await getOwnLocalRow("tasks", String(values.taskId ?? ""), profile.id);
       if (!parent) throw new Error("That task is not in your workspace.");
       const db = await getLocalDb();
       const siblings = await db.select<{ position: number | null }[]>(
@@ -413,14 +414,14 @@ export async function desktopMutate(
     const touchedTasks: { id: string; updatedAt: string }[] = [];
     if (kind === "tasks" || kind === "milestones") {
       const parentProjectId = (item as Task | Milestone).projectId;
-      const touched = await touchProject(parentProjectId);
+      const touched = await touchProject(parentProjectId, profile.id);
       if (touched) touchedProjects.push(touched);
     } else if (kind === "subtasks") {
-      const touchedTask = await touchTask((item as Subtask).taskId);
+      const touchedTask = await touchTask((item as Subtask).taskId, profile.id);
       if (touchedTask) touchedTasks.push(touchedTask);
       const task = await getLocalRow("tasks", (item as Subtask).taskId);
       const parentProjectId = task && !isNullish(task.project_id) ? String(task.project_id) : null;
-      const touched = await touchProject(parentProjectId);
+      const touched = await touchProject(parentProjectId, profile.id);
       if (touched) touchedProjects.push(touched);
     }
 
@@ -428,7 +429,7 @@ export async function desktopMutate(
   }
 
   if (!id) throw new Error("This item was not found in your workspace.");
-  const existing = await getLocalRow(kind, id);
+  const existing = await getOwnLocalRow(kind, id, profile.id);
   if (!existing) throw new Error("This item was not found in your workspace.");
 
   if (method === "DELETE") {
@@ -465,7 +466,7 @@ export async function desktopMutate(
 
     const touchedProjects: Project[] = [];
     if (kind === "tasks" || kind === "milestones") {
-      const touched = await touchProject("projectId" in item ? (item.projectId as string | null) : null);
+      const touched = await touchProject("projectId" in item ? (item.projectId as string | null) : null, profile.id);
       if (touched) touchedProjects.push(touched);
     }
     return { item, activity, projects: touchedProjects, tasks: [], subtasks: [] };
@@ -489,14 +490,14 @@ export async function desktopMutate(
     const beforeProject = "projectId" in currentWire ? (currentWire as TaskSyncRow | MilestoneSyncRow).project_id : null;
     const afterProject = "projectId" in stored ? (stored as TaskSyncRow | MilestoneSyncRow).project_id : null;
     for (const projectId of new Set([beforeProject, afterProject])) {
-      const touched = await touchProject(projectId);
+      const touched = await touchProject(projectId, profile.id);
       if (touched) touchedProjects.push(touched);
     }
   } else if (kind === "subtasks") {
-    const touchedTask = await touchTask((item as Subtask).taskId);
+    const touchedTask = await touchTask((item as Subtask).taskId, profile.id);
     if (touchedTask) touchedTasks.push(touchedTask);
     const task = await getLocalRow("tasks", (item as Subtask).taskId);
-    const touched = await touchProject(task && !isNullish(task.project_id) ? String(task.project_id) : null);
+    const touched = await touchProject(task && !isNullish(task.project_id) ? String(task.project_id) : null, profile.id);
     if (touched) touchedProjects.push(touched);
   }
 
@@ -527,10 +528,10 @@ export async function desktopBulkTasks(ids: string[], change: Record<string, unk
       }
       const stored = await deleteLocalEntity("tasks", taskId);
       if (stored) deleted.push(taskId);
-      const touched = await touchProject(existing.projectId);
+      const touched = await touchProject(existing.projectId, profile.id);
       if (touched) touchedProjects.set(touched.id, touched);
     } else {
-      const taskRow = await getLocalRow("tasks", taskId);
+      const taskRow = await getOwnLocalRow("tasks", taskId, profile.id);
       if (!taskRow) {
         missing += 1;
         continue;
@@ -540,7 +541,7 @@ export async function desktopBulkTasks(ids: string[], change: Record<string, unk
       const stored = await updateLocalEntity("tasks", taskId, nextWire as Partial<SyncEntityRow>);
       if (stored) items.push(wireToUiTask(stored as TaskSyncRow));
       for (const projectId of new Set([existing.projectId, typeof change.projectId === "string" ? change.projectId : null])) {
-        const touched = await touchProject(projectId);
+        const touched = await touchProject(projectId, profile.id);
         if (touched) touchedProjects.set(touched.id, touched);
       }
     }

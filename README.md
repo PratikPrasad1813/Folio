@@ -32,8 +32,9 @@ A calm, private workspace for the things you are working toward: projects, miles
 - **Search and saved filters.** `Ctrl` + `K` finds anything. Filter by status, priority, labels and dates, and save the views you use often.
 - **Google Calendar.** Two-way sync, with your events next to your tasks.
 - **Reminders.** Due, overdue and event reminders with quiet hours and your own timezone, without duplicates.
-- **Folio AI, with your own key.** Plans a whole project from a sentence (milestones, dated tasks, sub-tasks) and asks before anything changes. Works with Anthropic, OpenAI, OpenRouter or Google. Your key is encrypted on the server and Folio puts no limit on your usage.
+- **Folio AI, with your own key.** Plans a whole project from a sentence (milestones, dated tasks, sub-tasks) and asks before anything changes. Works with Claude (Anthropic), ChatGPT (OpenAI), Gemini (Google), Sarvam AI (made in India), OpenRouter, Mistral, DeepSeek, GLM (Z.ai), Kimi (Moonshot), Qwen, MiniMax, Grok (xAI), Groq and Cohere, and it lists each provider's current models and shows attachment and thinking options only where a model supports them. Your key is encrypted on the server and Folio puts no limit on your usage.
 - **A desktop app that works offline.** Windows, macOS and Linux. It keeps your workspace in a local SQLite database and syncs in the background.
+- **Folio local user.** In the desktop app you can skip the account: everything stays on your computer, and Folio AI talks straight from your computer to the AI provider you choose, with a key kept in your computer's password store. Ollama and LM Studio are optional.
 - **Yours to own.** Delete your account and every trace of your data in one step, or host the whole thing yourself.
 
 <div align="center">

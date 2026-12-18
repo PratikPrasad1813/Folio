@@ -1,3 +1,5 @@
+mod secrets;
+
 #[cfg(desktop)]
 use std::time::Duration;
 #[cfg(desktop)]
@@ -105,6 +107,14 @@ pub fn run() {
     // Local-first storage: the SQLite workspace mirror (folio.db) that powers
     // the offline-capable desktop data layer and the background sync engine.
     .plugin(tauri_plugin_sql::Builder::default().build())
+    // Folio AI for a local user: direct requests to the chosen provider, with
+    // the key kept in this computer's password store.
+    .plugin(tauri_plugin_http::init())
+    .invoke_handler(tauri::generate_handler![
+      secrets::ai_secret_set,
+      secrets::ai_secret_get,
+      secrets::ai_secret_delete
+    ])
     .setup(|app| {
       #[cfg(all(debug_assertions, any(target_os = "linux", target_os = "windows")))]
       {

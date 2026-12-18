@@ -34,6 +34,8 @@ import { isDesktopRuntime } from "@/lib/desktop/runtime";
 import { desktopApiUrl } from "@/lib/desktop/api-base";
 import { DESKTOP_FLOW_VERSION, flowIdFromSecret, matchCode } from "@/lib/desktop-handoff";
 import { setDesktopFetchAuthToken } from "@/lib/desktop/fetch-bridge";
+import { LOCAL_SESSION_EXPIRES, LOCAL_SESSION_TOKEN, setLocalMode } from "@/lib/desktop/local-mode";
+import { ensureLocalUser } from "@/lib/desktop/local-user";
 import {
   clearLocalAuth,
   initLocalDb,
@@ -98,9 +100,12 @@ export async function getDesktopSession(): Promise<DesktopSession | null> {
     const row = await readLocalAuth();
     if (!row) {
       setDesktopFetchAuthToken(null);
+      setLocalMode(false);
       return null;
     }
     const parsed: unknown = JSON.parse(row.user_json);
+    // A row that cannot be read is "unknown", not "signed out": the local-user switch is left exactly as it
+    // was, so a damaged row can never make the app start sending a local user's requests to a server.
     if (!parsed || typeof parsed !== "object" || typeof (parsed as User).id !== "string") {
       setDesktopFetchAuthToken(null);
       return null;
@@ -110,12 +115,17 @@ export async function getDesktopSession(): Promise<DesktopSession | null> {
       setDesktopFetchAuthToken(null);
       return null;
     }
+    // A local user has no account: the app answers its own requests on this computer and sends nothing to a server.
+    const local = row.token === LOCAL_SESSION_TOKEN;
+    setLocalMode(local);
     // Keep the fetch bridge's Bearer header in lockstep with the stored
     // session (boot, re-reads by the sync engine, token refreshes).
-    setDesktopFetchAuthToken(row.token);
+    setDesktopFetchAuthToken(local ? null : row.token);
     return { user, token: row.token, expiresAt: row.expires_at };
   } catch {
-    // A corrupt auth row must never brick the shell: treat as signed out.
+    // A corrupt auth row, or a database that is busy for a moment, must never brick the shell: treat it as
+    // signed out. The local-user switch is NOT touched here. Turning it off on a read error would let the next
+    // request of a local user (a chat message, an AI key) leave this computer for a Folio server.
     setDesktopFetchAuthToken(null);
     return null;
   }
@@ -151,6 +161,9 @@ export async function saveDesktopSession(session: DesktopSession): Promise<void>
     expires_at: session.expiresAt,
     updated_at: new Date().toISOString(),
   });
+  // The account is saved, so from here on this is an account and not a local user. The switch moves only now:
+  // if anything above failed, a local user stays a local user instead of being left half-way between the two.
+  setLocalMode(false);
   // Seed/refresh the workspace profile snapshot so the very first render
   // after sign-in already has a user (the sync engine's first pull fills
   // the collections).
@@ -291,6 +304,49 @@ export async function desktopPollOAuth(secret: string): Promise<DesktopSession |
 /* ------------------------------------------------------------------ */
 
 /**
+ * Starts (or resumes) "Folio local user": no account, everything kept on this computer.
+ * The name is only used for greetings. Nothing is sent anywhere.
+ */
+export async function startLocalSession(name: string): Promise<DesktopSession> {
+  await initLocalDb();
+  // An abandoned browser sign-in must not be able to finish later and swap this local session for an account.
+  forgetDesktopSignIn();
+  const user = await ensureLocalUser(name);
+  setLocalMode(true);
+  setDesktopFetchAuthToken(null);
+  await writeLocalAuth({
+    user_id: user.id,
+    user_json: JSON.stringify(user),
+    token: LOCAL_SESSION_TOKEN,
+    expires_at: LOCAL_SESSION_EXPIRES,
+    updated_at: new Date().toISOString(),
+  });
+  const session: DesktopSession = { user, token: LOCAL_SESSION_TOKEN, expiresAt: LOCAL_SESSION_EXPIRES };
+  emitSessionChange({ state: "authenticated", session });
+  return session;
+}
+
+/** True when the stored session is a local user's. */
+export function isLocalSession(session: DesktopSession | null | undefined): boolean {
+  return session?.token === LOCAL_SESSION_TOKEN;
+}
+
+/**
+ * Leaves local mode (to sign in to an account, or just to stop). Nothing is deleted: the person's work stays on
+ * this computer, and choosing "Folio local user" again opens it.
+ */
+export async function leaveLocalMode(): Promise<void> {
+  try {
+    await clearLocalAuth();
+  } catch {
+    // The row may already be gone.
+  }
+  setLocalMode(false);
+  setDesktopFetchAuthToken(null);
+  emitSessionChange({ state: "signin", reason: "signed-out" });
+}
+
+/**
  * Explicit sign-out (the ONLY path that ever clears the session):
  *   1. best-effort revoke the token in the cloud (silent when offline),
  *   2. clear local_auth,
@@ -300,6 +356,11 @@ export async function desktopPollOAuth(secret: string): Promise<DesktopSession |
  */
 export async function desktopSignOut(): Promise<void> {
   const session = await getDesktopSession().catch(() => null);
+  // A local user has no account to sign out of, and their work stays on this computer.
+  if (isLocalSession(session)) {
+    await leaveLocalMode();
+    return;
+  }
   if (session) {
     try {
       await fetch(desktopApiUrl("/api/auth/desktop/token"), {

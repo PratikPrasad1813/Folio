@@ -19,7 +19,8 @@
  */
 
 import { useEffect, useState, type ReactNode } from "react";
-import { saveDesktopSession, useDesktopSession } from "@/lib/desktop/auth-store";
+import { isLocalSession, saveDesktopSession, useDesktopSession } from "@/lib/desktop/auth-store";
+import { AdoptLocalWork } from "@/components/desktop/adopt-local-work";
 import { getSyncEngine, useSyncStatus } from "@/lib/desktop/sync-engine";
 import { DesktopSignIn } from "@/components/desktop/desktop-signin";
 import { Onboarding } from "@/components/onboarding";
@@ -117,6 +118,7 @@ export function DesktopSessionGate({ children }: { children?: ReactNode }) {
           <button type="button" onClick={() => setReauthToken(token)}>Sign in again</button>
         </div>
       )}
+      {session.state === "authenticated" && !isLocalSession(session.session) && <AdoptLocalWork accountUserId={session.session.user.id} />}
       {children}
     </>
   );

@@ -1,15 +1,22 @@
 "use client";
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type FormEvent, type MouseEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from "react";
 import {
-  AlertTriangle, ArrowLeft, BrainCircuit, Check, CheckCircle2, ChevronDown, ChevronRight, Clock3, Compass, Copy,
-  Ellipsis, ExternalLink, Eye, EyeOff, Gauge, GitBranch, Home, KeyRound, MessageSquare, Moon, Play, Plus, RotateCcw, Send, Settings2, ShieldCheck, Sparkles, Square, Sun, Trash2, Wand2,
+  AlertTriangle, CalendarClock, Check, ChevronDown, Clock3, Compass, Copy, Ellipsis, ExternalLink, FileText, GitBranch,
+  Info, ListChecks, MessageSquare, PanelLeft, Play, Plus, Rocket, RotateCcw, Settings, ShieldCheck, Square, Trash2, X,
 } from "lucide-react";
 import { Modal, Spinner } from "@/components/ui";
-import { useTheme } from "@/components/theme-toggle";
-import { desktopApiUrl } from "@/lib/desktop/api-base";
-import { isDesktopRuntime } from "@/lib/desktop/runtime";
 import { MenuButton, MenuItem, MenuLabel, MenuSeparator } from "@/components/menu";
+import { AISettingsModal } from "@/components/ai/ai-settings-modal";
+import { Composer } from "@/components/ai/composer";
+import { ModelPicker } from "@/components/ai/model-picker";
+import { ActionPreviewCard } from "@/components/folio-ai-plan-card";
+import { QuestionCard } from "@/components/folio-ai-questions";
+import { FolioAIMarkdown } from "@/components/folio-ai-markdown";
+import { AIAvatar, AI_POKE_MOODS, type AIAvatarState } from "@/components/folio-ai-mark";
+import { desktopApiUrl } from "@/lib/desktop/api-base";
+import { isLocalMode } from "@/lib/desktop/local-mode";
+import { isDesktopRuntime } from "@/lib/desktop/runtime";
 import { FOLIO_AI_CONFIG } from "@/lib/folio-ai/config";
 import {
   connectAIProvider,
@@ -19,21 +26,27 @@ import {
   resetAIProvider,
 } from "@/lib/folio-ai/provider-manager";
 import type { AIProvider, ChatMessage } from "@/lib/folio-ai/provider";
-import { BYOK_MODEL_INFO } from "@/lib/folio-ai/models";
 import {
-  BYOK_PROVIDER_OPTIONS,
+  AI_NOTICE_EVENT,
   MissingKeyError,
-  fetchAIKeyStatus,
+  currentAIKeyStatus,
   listAIModels,
-  removeAIKey,
   saveAIKey,
-  testAIKey,
-  type AIConnectionTest,
   type AIKeyStatus,
-  type ModelChoice,
 } from "@/lib/folio-ai/byok-provider";
-import { apiKeyProblem, cleanApiKey, maskedKey } from "@/lib/folio-ai/key-rules";
-import type { BYOKProviderId } from "@/lib/folio-ai/provider-catalog";
+import { BYOK_PROVIDERS, type BYOKProviderId } from "@/lib/folio-ai/provider-catalog";
+import { findListedModel, isThinkingLevel, modelHasGone, type ModelInfo, type ThinkingLevel } from "@/lib/folio-ai/model-info";
+import {
+  MAX_ATTACHMENTS,
+  checkRequestAttachments,
+  pickEarlierFiles,
+  splitAttachmentNote,
+  unsupportedAttachment,
+  withAttachmentNote,
+  type Attachment,
+} from "@/lib/folio-ai/attachments";
+import { kindOfFile, readFile } from "@/lib/folio-ai/attachment-files";
+import { recallFiles, rememberFiles } from "@/lib/folio-ai/attachment-store";
 import {
   cancelActiveAITask,
   consumeInterruptedTabTaskIds,
@@ -46,10 +59,6 @@ import {
   subscribeToTaskRuntime,
 } from "@/lib/folio-ai/task-manager";
 import { analyseReply, stripProtocolBlocks, type AIQuestion } from "@/lib/folio-ai/intent-pipeline";
-import { ActionPreviewCard } from "@/components/folio-ai-plan-card";
-import { QuestionCard } from "@/components/folio-ai-questions";
-import { FolioAIMarkdown } from "@/components/folio-ai-markdown";
-import { AIAvatar, AI_POKE_MOODS, type AIAvatarState } from "@/components/folio-ai-mark";
 import {
   currentDaypart, deriveMood, moodForStyle, nextPokeMood, reactionToPlan, reactionToTask,
   serverDaypart, subscribeToDaypart,
@@ -61,177 +70,30 @@ import {
 } from "@/lib/folio-ai/types";
 import { useAiConversations, type AiPersistedMessage } from "@/lib/use-ai-conversations";
 
-function modelFor(status: AIKeyStatus | null, provider: BYOKProviderId): string {
-  const option = BYOK_PROVIDER_OPTIONS.find(item => item.id === provider) ?? BYOK_PROVIDER_OPTIONS[0];
-  return status?.keys.find(key => key.provider === provider)?.model || option.defaultModel;
-}
+/** Where the chat list's open or closed state is remembered on wide screens. */
+const HISTORY_KEY = "folio.ai.history-open";
+/** Below this width the chat list is a drawer over the chat (keep in step with folio-ai.css). */
+const NARROW = "(max-width: 900px)";
 
-function AISettingsModal({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
-  const listId = useId();
-  const [status, setStatus] = useState<AIKeyStatus | null>(null);
-  const [loadError, setLoadError] = useState("");
-  const [provider, setProvider] = useState<BYOKProviderId>("anthropic");
-  const [apiKey, setApiKey] = useState("");
-  const [replacing, setReplacing] = useState(false);
-  const [model, setModel] = useState(BYOK_PROVIDER_OPTIONS[0].defaultModel);
-  const [liveModels, setLiveModels] = useState<ModelChoice[] | null>(null);
-  const [keyVisible, setKeyVisible] = useState(false);
-  const [busy, setBusy] = useState<"" | "save" | "test" | "models" | "remove">("");
-  const [test, setTest] = useState<AIConnectionTest | null>(null);
-  const [notice, setNotice] = useState("");
-  const [error, setError] = useState("");
-  const option = BYOK_PROVIDER_OPTIONS.find(item => item.id === provider) ?? BYOK_PROVIDER_OPTIONS[0];
-  const saved = status?.keys.find(key => key.provider === provider) ?? null;
-  const showKeyInput = !saved || replacing;
-  const vaultBlocked = status ? !status.vaultReady : false;
-
-  useEffect(() => {
-    let cancelled = false;
-    fetchAIKeyStatus()
-      .then(next => {
-        if (cancelled) return;
-        const first = next.active?.provider ?? "anthropic";
-        setStatus(next);
-        setProvider(first);
-        setModel(modelFor(next, first));
-      })
-      .catch(failure => { if (!cancelled) setLoadError(visibleError(failure)); });
-    return () => { cancelled = true; };
-  }, []);
-
-  function switchProvider(next: BYOKProviderId) {
-    if (next === provider) return;
-    setProvider(next);
-    setApiKey("");
-    setReplacing(false);
-    setKeyVisible(false);
-    setModel(modelFor(status, next));
-    setLiveModels(null);
-    setTest(null);
-    setNotice("");
-    setError("");
-  }
-
-  /** The key problem to show, or null. Only a key that is being typed in needs checking. */
-  function keyProblem(): string | null {
-    return showKeyInput ? apiKeyProblem(provider, apiKey) : null;
-  }
-
-  async function runTest() {
-    const problem = keyProblem();
-    if (problem) { setError(problem); return; }
-    setBusy("test"); setError(""); setNotice(""); setTest(null);
-    try {
-      setTest(await testAIKey({ provider, model: model.trim() || option.defaultModel, apiKey: showKeyInput ? cleanApiKey(apiKey) : undefined }));
-    } catch (failure) {
-      setTest({ ok: false, code: "error", message: visibleError(failure) });
-    } finally {
-      setBusy("");
-    }
-  }
-
-  async function refreshModels() {
-    const problem = keyProblem();
-    if (problem) { setError(problem); return; }
-    setBusy("models"); setError(""); setNotice("");
-    try {
-      const list = await listAIModels({ provider, apiKey: showKeyInput ? cleanApiKey(apiKey) : undefined });
-      setLiveModels(list);
-      setNotice(list.length ? `${list.length} model${list.length === 1 ? "" : "s"} available with this key. Start typing in the Model box to pick one.` : "The provider listed no chat models for this key.");
-    } catch (failure) {
-      setError(visibleError(failure));
-    } finally {
-      setBusy("");
-    }
-  }
-
-  async function save() {
-    const problem = keyProblem();
-    if (problem) { setError(problem); return; }
-    setBusy("save"); setError("");
-    try {
-      await saveAIKey({ provider, apiKey: showKeyInput ? cleanApiKey(apiKey) : undefined, model: model.trim() || option.defaultModel, makeActive: true });
-      onSaved();
-      onClose();
-    } catch (failure) {
-      setError(visibleError(failure));
-      setBusy("");
-    }
-  }
-
-  async function removeKey() {
-    setBusy("remove"); setError("");
-    try {
-      await removeAIKey(provider);
-      onSaved();
-      onClose();
-    } catch (failure) {
-      setError(visibleError(failure));
-      setBusy("");
-    }
-  }
-
-  const suggestions = liveModels && liveModels.length ? liveModels : option.models;
-  const working = busy !== "";
-
-  return (
-    <Modal title="AI Settings" subtitle="Folio AI runs on your own API key — Folio never has a shared key." onClose={onClose} className="fa-settings-modal">
-      <div className="fa-settings-body">
-        {loadError && <p className="form-error" role="alert">{loadError}</p>}
-        {vaultBlocked && <p className="form-error" role="alert">{status?.vaultMessage}</p>}
-        <section className="fa-settings-section"><h3>Provider</h3>
-          <div className="fa-chip-row">
-            {BYOK_PROVIDER_OPTIONS.map(item => (
-              <button key={item.id} type="button" className={`fa-chip ${provider === item.id ? "is-on" : ""}`} aria-pressed={provider === item.id} onClick={() => switchProvider(item.id)}>
-                {item.label}{status?.keys.some(key => key.provider === item.id) ? <Check size={11} aria-label="key saved" /> : null}
-              </button>
-            ))}
-          </div>
-          {showKeyInput ? (
-            <label className="fa-settings-field"><span>API key · {option.keyHint}</span>
-              <span className="fa-key-input">
-                <input type={keyVisible ? "text" : "password"} value={apiKey} autoComplete="off" spellCheck={false} placeholder="Paste your API key" aria-label="API key" onChange={event => { setApiKey(event.target.value); setError(""); setTest(null); }} />
-                <button type="button" className="pj-btn is-secondary is-sm" aria-label={keyVisible ? "Hide API key" : "Show API key"} onClick={() => setKeyVisible(value => !value)}>{keyVisible ? <EyeOff size={14} /> : <Eye size={14} />}</button>
-              </span>
-            </label>
-          ) : (
-            <div className="fa-settings-field"><span>API key</span>
-              <span className="fa-key-input">
-                <span className="fa-key-saved" aria-label={`Saved ${option.label} key ending in ${saved?.last4}`}><ShieldCheck size={14} />{maskedKey(saved?.last4 ?? "")}<small>saved &amp; encrypted</small></span>
-                <button type="button" className="pj-btn is-secondary is-sm" onClick={() => { setReplacing(true); setTest(null); }}>Replace key</button>
-              </span>
-            </div>
-          )}
-          <label className="fa-settings-field"><span>Model</span>
-            <span className="fa-key-input">
-              <input list={listId} value={model} spellCheck={false} autoComplete="off" aria-label="AI model" onChange={event => { setModel(event.target.value); setTest(null); }} />
-              <button type="button" className="pj-btn is-secondary is-sm fa-wide-btn" disabled={working || vaultBlocked || (!saved && !apiKey.trim())} onClick={() => void refreshModels()}>{busy === "models" ? <Spinner size={13} /> : <RotateCcw size={13} />}Refresh list</button>
-            </span>
-            <datalist id={listId}>{suggestions.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</datalist>
-          </label>
-          <p className="fa-key-help"><ExternalLink size={13} /><span>Get a key at <a href={option.keyUrl} target="_blank" rel="noreferrer">{option.keyLabel}</a>. Folio encrypts your key (AES-256-GCM) on its server and never shows it again — only its last four characters. It is used only to send your own requests to {option.label}.</span></p>
-          {notice && <p className="fa-key-notice" role="status">{notice}</p>}
-          {test && (test.ok
-            ? <p className="fa-test-result is-ok" role="status"><CheckCircle2 size={15} /><span>Works. {option.label} answered in {(test.latencyMs / 1000).toFixed(1)} s using {test.model}.</span></p>
-            : <p className="fa-test-result is-bad" role="alert"><AlertTriangle size={15} /><span>{test.message}</span></p>)}
-          {error && <p className="form-error" role="alert">{error}</p>}
-        </section>
-        <div className="fa-settings-actions">
-          {saved && <button type="button" className="pj-btn is-ghost is-sm" disabled={working} onClick={() => void removeKey()}>{busy === "remove" ? <Spinner size={13} /> : <Trash2 size={14} />}Remove key</button>}
-          <button type="button" className="pj-btn is-secondary is-sm" disabled={working || vaultBlocked || (!saved && !apiKey.trim())} onClick={() => void runTest()}>{busy === "test" ? <Spinner size={13} /> : <Play size={13} />}Test connection</button>
-          <button type="button" className="pj-btn is-primary is-sm" disabled={working || vaultBlocked || !status} onClick={() => void save()}>{busy === "save" ? <Spinner size={13} /> : <KeyRound size={14} />}Save AI key</button>
-        </div>
-      </div>
-    </Modal>
-  );
-}
-
-const EXAMPLES = [
-  { text: "Plan my week around what's due.", icon: Gauge },
-  { text: "I'm building an app called Orion. Set up the project, milestones and tasks.", icon: Wand2 },
-  { text: "I have a test tomorrow. Help me plan what to study first.", icon: BrainCircuit },
-  { text: "What's overdue right now?", icon: CheckCircle2 },
+const STARTERS = [
+  { title: "Plan my week", hint: "Around what’s due", prompt: "Plan my week around what's due.", icon: CalendarClock },
+  { title: "Start a project", hint: "Milestones and tasks", prompt: "I want to start a new project. Ask me what it is about, then set up the milestones and tasks.", icon: Rocket },
+  { title: "Catch up", hint: "What’s overdue", prompt: "What's overdue right now?", icon: ListChecks },
 ];
+
+function thinkingKey(provider: BYOKProviderId, model: string): string {
+  return `folio.ai.thinking:${provider}:${model}`;
+}
+
+function storedThinking(key: string | null): ThinkingLevel | null {
+  if (!key || typeof window === "undefined") return null;
+  try {
+    const value = window.localStorage.getItem(key);
+    return isThinkingLevel(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
 
 function visibleError(error: unknown): string {
   const message = error instanceof Error ? error.message : "Folio AI ran into a problem. Please try again.";
@@ -267,31 +129,6 @@ function formatElapsed(seconds: number): string {
   return `${mins}:${String(secs).padStart(2, "0")}`;
 }
 
-/** Daypart greeting for the hero state. */
-function daypartGreeting(): string {
-  const hour = new Date().getHours();
-  if (hour < 5) return "Working late";
-  if (hour < 12) return "Good morning";
-  if (hour < 18) return "Good afternoon";
-  return "Good evening";
-}
-
-/** Compact relative time for recent-chat cards. */
-function timeAgo(iso: string): string {
-  const seconds = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
-  if (seconds < 60) return "just now";
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes}m ago`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
-  const days = Math.floor(hours / 24);
-  if (days === 1) return "yesterday";
-  if (days < 7) return `${days}d ago`;
-  const weeks = Math.floor(days / 7);
-  if (weeks < 5) return `${weeks}w ago`;
-  return `${Math.floor(days / 30)}mo ago`;
-}
-
 function initialsOf(name?: string): string {
   const parts = (name || "").trim().split(/\s+/).filter(Boolean);
   if (!parts.length) return "F";
@@ -307,18 +144,16 @@ const STATUS_BADGE_LABELS: Record<AITaskStatus, string> = {
   cancelled: "Cancelled",
 };
 
-/**
- * The real Folio logo mark — the same shape the sidebar uses everywhere else
- * in the app. Folio AI shows it once, in the page header; the assistant itself
- * has its own face (see folio-ai-mark.tsx).
- */
-export function FolioLogoMark({ size = 40, className = "" }: { size?: number; className?: string }) {
+/** Folio's mark, as the sidebar draws it. */
+function BrandMark() {
   return (
-    <svg width={Math.round((size * 33) / 35)} height={size} viewBox="0 0 33 35" fill="none" className={`fa-logo-mark ${className}`} role="img" aria-label="Folio">
-      <path d="M6 6.5C6 3.46 8.46 1 11.5 1H27v9H15v7H6V6.5Z" fill="currentColor" />
-      <path d="M6 17h9v11.5a5.5 5.5 0 0 1-5.5 5.5H6V17Z" fill="currentColor" />
-      <path d="M18 13h9v4.5a5.5 5.5 0 0 1-5.5 5.5H18V13Z" fill="#A89AE9" />
-    </svg>
+    <span className="fa2-brand-mark" aria-hidden="true">
+      <svg width="17" height="18" viewBox="0 0 33 35" fill="none">
+        <path d="M6 6.5C6 3.46 8.46 1 11.5 1H27v9H15v7H6V6.5Z" fill="currentColor" />
+        <path d="M6 17h9v11.5a5.5 5.5 0 0 1-5.5 5.5H6V17Z" fill="currentColor" />
+        <path d="M18 13h9v4.5a5.5 5.5 0 0 1-5.5 5.5H18V13Z" fill="#A89AE9" />
+      </svg>
+    </span>
   );
 }
 
@@ -356,18 +191,67 @@ function mapPersistedMessage(message: AiPersistedMessage, taskById: Map<string, 
   };
 }
 
-export function FolioAIPanel({ userName, isFullscreen = false, onBackToFolio }: { userName?: string; isFullscreen?: boolean; onBackToFolio?: () => void }) {
+export function FolioAIPanel({ userName }: { userName?: string }) {
   const initialProviderState = getAIProviderState();
-  // Folio AI uses the app-wide theme: one switch, one set of colours everywhere.
-  const { theme: appTheme, setTheme: setAppTheme } = useTheme();
-  const nextTheme = appTheme === "dark" ? "light" : "dark";
   const [modelState, setModelState] = useState<"idle" | "loading" | "ready" | "error">(
     initialProviderState.ready ? "ready" : "loading",
   );
   const [providerLabel, setProviderLabel] = useState<string>(
-    () => initialProviderState.provider?.modelName ?? BYOK_MODEL_INFO.modelName,
+    () => initialProviderState.provider?.modelName ?? "",
   );
   const [modelError, setModelError] = useState("");
+  // The saved keys and the model in use, and what that provider offers right now.
+  const [status, setStatus] = useState<AIKeyStatus | null>(() => currentAIKeyStatus());
+  const [catalog, setCatalog] = useState<{ provider: BYOKProviderId; list: ModelInfo[] } | null>(null);
+  const [thinkingChoice, setThinkingChoice] = useState<{ key: string; level: ThinkingLevel | null } | null>(null);
+  const [files, setFiles] = useState<Attachment[]>([]);
+  const filesRef = useRef<Attachment[]>([]);
+  const [reading, setReading] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const historyToggleRef = useRef<HTMLButtonElement | null>(null);
+  const sendingRef = useRef(false);
+
+  const updateFiles = useCallback((next: Attachment[]) => {
+    filesRef.current = next;
+    setFiles(next);
+  }, []);
+
+  const showHistory = useCallback((open: boolean) => {
+    setHistoryOpen(open);
+    try {
+      if (!window.matchMedia(NARROW).matches) window.localStorage.setItem(HISTORY_KEY, open ? "1" : "0");
+    } catch {
+      // the choice is only a convenience
+    }
+  }, []);
+
+  useEffect(() => {
+    try {
+      if (!window.matchMedia(NARROW).matches && window.localStorage.getItem(HISTORY_KEY) === "1") setHistoryOpen(true);
+    } catch {
+      // storage is optional
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!historyOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      // A menu or dialog that is open gets the Escape key first.
+      if (event.key !== "Escape" || event.defaultPrevented || document.querySelector('[role="dialog"], [role="menu"]')) return;
+      showHistory(false);
+      historyToggleRef.current?.focus();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [historyOpen, showHistory]);
+
+  useEffect(() => {
+    const onNotice = (event: Event) => setNotice(String((event as CustomEvent).detail ?? ""));
+    window.addEventListener(AI_NOTICE_EVENT, onNotice);
+    return () => window.removeEventListener(AI_NOTICE_EVENT, onNotice);
+  }, []);
+
   const [messages, setMessages] = useState<AIMessage[]>([]);
   const [tasksById, setTasksById] = useState<Record<string, AITaskRecord>>({});
   const [draft, setDraft] = useState("");
@@ -411,7 +295,6 @@ export function FolioAIPanel({ userName, isFullscreen = false, onBackToFolio }: 
 
   const providerRef = useRef<AIProvider | null>(initialProviderState.provider);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
-  const capabilitiesRef = useRef<HTMLDetailsElement>(null);
   const stickToBottomRef = useRef(true);
   const messagesRef = useRef(messages);
   const mountedRef = useRef(true);
@@ -676,8 +559,80 @@ export function FolioAIPanel({ userName, isFullscreen = false, onBackToFolio }: 
     }
   }, [messages, generating]);
 
-  const selectedModel = BYOK_MODEL_INFO;
   const [aiSettingsOpen, setAiSettingsOpen] = useState(false);
+
+  const active = status?.active ?? null;
+  const provider = active ? BYOK_PROVIDERS[active.provider] : null;
+  const keyStamp = status?.keys.find(key => key.provider === active?.provider)?.updatedAt;
+  const activeProvider = active?.provider;
+
+  // The provider's own list says which models exist today. The chat works without it.
+  useEffect(() => {
+    if (!activeProvider || modelState !== "ready") return;
+    let cancelled = false;
+    listAIModels({ provider: activeProvider })
+      .then(list => { if (!cancelled) setCatalog({ provider: activeProvider, list }); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [activeProvider, keyStamp, modelState]);
+
+  const listed = active && catalog?.provider === active.provider ? catalog.list : [];
+  const fromList = active ? findListedModel(listed, active.model) : undefined;
+  // What the model can do decides which options appear (files, thinking levels).
+  const info: ModelInfo | null = fromList?.described ? fromList : active?.info?.described ? active.info : fromList ?? active?.info ?? null;
+  const modelLabel = info?.described ? info.label : active?.model ?? "";
+  const gone = active ? modelHasGone(listed, active.model) : false;
+  const replacement = gone && provider ? findListedModel(listed, provider.defaultModel) : undefined;
+
+  const levelKey = active ? thinkingKey(active.provider, active.model) : null;
+  const wantedLevel = thinkingChoice && thinkingChoice.key === levelKey ? thinkingChoice.level : storedThinking(levelKey);
+  const thinking = wantedLevel && info?.thinking?.levels.includes(wantedLevel) ? wantedLevel : null;
+
+  function chooseThinking(level: ThinkingLevel | null) {
+    if (!levelKey) return;
+    setThinkingChoice({ key: levelKey, level });
+    try {
+      if (level) window.localStorage.setItem(levelKey, level);
+      else window.localStorage.removeItem(levelKey);
+    } catch {
+      // remembered for this visit only
+    }
+  }
+
+  async function pickModel(nextProvider: BYOKProviderId, model: string) {
+    setNotice("");
+    setGenerationError("");
+    setModelState("loading");
+    try {
+      setStatus(await saveAIKey({ provider: nextProvider, model, makeActive: true }));
+    } catch (error) {
+      setModelState(providerRef.current ? "ready" : "error");
+      setGenerationError(visibleError(error));
+      return;
+    }
+    resetAIProvider();
+    providerRef.current = null;
+    await connectToAI();
+  }
+
+  async function addFiles(chosen: File[]) {
+    setGenerationError("");
+    setReading(true);
+    for (const file of chosen) {
+      try {
+        if (filesRef.current.length >= MAX_ATTACHMENTS) throw new Error(`Attach no more than ${MAX_ATTACHMENTS} files to one message.`);
+        const kind = kindOfFile(file);
+        const problem = kind ? unsupportedAttachment(kind, info) : null;
+        if (problem) throw new Error(problem);
+        const next = [...filesRef.current, await readFile(file)];
+        checkRequestAttachments(next);
+        updateFiles(next);
+      } catch (error) {
+        setGenerationError(visibleError(error));
+      }
+    }
+    setReading(false);
+  }
 
   const replying = generating && (activeConversationTask?.partialContent ?? "").trim().length > 0;
   const assistantState: AIAvatarState = deriveMood({
@@ -729,6 +684,8 @@ export function FolioAIPanel({ userName, isFullscreen = false, onBackToFolio }: 
         setModelError(error instanceof MissingKeyError ? error.message : visibleError(error));
         setModelState("error");
       }
+    } finally {
+      if (mountedRef.current) setStatus(currentAIKeyStatus());
     }
   }
 
@@ -754,9 +711,10 @@ export function FolioAIPanel({ userName, isFullscreen = false, onBackToFolio }: 
   /**
    * The chat history sent with a new message. Folio AI's own instructions and a fresh snapshot of the
    * workspace are added by the server (so every app version and device gives the same answers); this is
-   * only what was said in this conversation, newest last, within a sensible size.
+   * only what was said in this conversation, newest last, within a sensible size. Files attached to
+   * earlier messages go again when this device still has them, so follow-up questions work.
    */
-  function makeContext(historyList: AIMessage[], newest: string): ChatMessage[] {
+  async function makeContext(historyList: AIMessage[], newest: string, newestFiles: Attachment[]): Promise<ChatMessage[]> {
     const clean = historyList
       .filter(message => message.generationStatus !== "error" && message.content.trim())
       .slice(-FOLIO_AI_CONFIG.maxContextMessages);
@@ -768,9 +726,19 @@ export function FolioAIPanel({ userName, isFullscreen = false, onBackToFolio }: 
       collected.unshift({ ...message, content: text });
       budget -= text.length;
     }
+    const withFiles = collected.filter(message => message.role === "user" && splitAttachmentNote(message.content).names.length);
+    const remembered = await recallFiles(withFiles.map(message => message.id));
+    const earlier = [...withFiles].reverse().flatMap(message => {
+      const found = remembered.get(message.id);
+      return found ? [{ id: message.id, files: found }] : [];
+    });
+    const again = pickEarlierFiles(newestFiles, earlier, info);
     return [
-      ...collected.map(message => ({ role: message.role, content: message.content })),
-      { role: "user", content: newest },
+      ...collected.map(message => {
+        const attachments = again.get(message.id);
+        return { role: message.role, content: message.content, ...(attachments ? { attachments } : {}) };
+      }),
+      { role: "user", content: newest, ...(newestFiles.length ? { attachments: newestFiles } : {}) },
     ];
   }
 
@@ -832,44 +800,63 @@ export function FolioAIPanel({ userName, isFullscreen = false, onBackToFolio }: 
     }
   }
 
-  async function sendMessage(raw = draft, resumeOptions?: { task: AITaskRecord; keepPartial: boolean }) {
-    const text = (resumeOptions ? resumeOptions.task.prompt : raw).trim();
-    if (!text || generating || Boolean(pendingSyncTask) || runningPlan) return;
-    if (text.length > FOLIO_AI_CONFIG.maxInputCharacters) {
-      setGenerationError(`This prompt is too long. Split it into smaller prompts of ${FOLIO_AI_CONFIG.maxInputCharacters.toLocaleString()} characters or less.`);
+  /** Sends what is in the message box, or `raw` (a starter card or an answer), or runs a task again. */
+  async function sendMessage(raw?: string, resumeOptions?: { task: AITaskRecord; keepPartial: boolean }) {
+    const fromBox = raw === undefined && !resumeOptions;
+    const typed = (resumeOptions ? resumeOptions.task.prompt : raw ?? draft).trim();
+    const attached = fromBox ? filesRef.current : [];
+    if ((!typed && !attached.length) || generating || Boolean(pendingSyncTask) || runningPlan || sendingRef.current || reading) return;
+    const prompt = resumeOptions ? typed : withAttachmentNote(typed || "Look at the attached file.", attached.map(file => file.name));
+    if (prompt.length > FOLIO_AI_CONFIG.maxInputCharacters) {
+      setGenerationError(`This message is too long. Split it into parts of ${FOLIO_AI_CONFIG.maxInputCharacters.toLocaleString()} characters or less.`);
       return;
     }
-
-    const generationModel = selectedModel;
-    const priorMessages = resumeOptions
-      ? messagesRef.current.filter(
-          m => m.id !== resumeOptions.task.assistantMessageId && m.taskId !== resumeOptions.task.id,
-        )
-      : messagesRef.current;
-    const contextMessages = makeContext(priorMessages, text);
-
     if (modelState !== "ready") {
       setGenerationError(modelError || "Your assistant is still connecting. Try again in a moment.");
       return;
     }
-    const provider = providerRef.current ?? getAIProvider();
+    const blocked = attached.map(file => unsupportedAttachment(file.kind, info)).find(Boolean);
+    if (blocked) {
+      setGenerationError(blocked);
+      return;
+    }
 
+    sendingRef.current = true;
     setGenerationError("");
-    if (!resumeOptions && raw === draft) setDraft("");
-
-    const modelId = generationModel.modelId;
+    setNotice("");
+    const boxText = draft;
+    if (fromBox) {
+      setDraft("");
+      updateFiles([]);
+    }
 
     try {
+      let sending = attached;
+      if (resumeOptions && splitAttachmentNote(prompt).names.length) {
+        const id = resumeOptions.task.userMessageId;
+        sending = (id ? (await recallFiles([id])).get(id) : undefined) ?? [];
+        if (!sending.length) throw new Error("The files attached to this message are no longer on this device. Attach them again and send a new message.");
+      }
+      // A task that is run again must not repeat its own question or half-written answer in the history.
+      const priorMessages = resumeOptions
+        ? messagesRef.current.filter(
+            m => m.id !== resumeOptions.task.assistantMessageId && m.id !== resumeOptions.task.userMessageId && m.taskId !== resumeOptions.task.id,
+          )
+        : messagesRef.current;
+      const contextMessages = await makeContext(priorMessages, prompt, sending);
+      const provider = providerRef.current ?? getAIProvider();
+
       stickToBottomRef.current = true;
       const started = await startBackgroundAITask({
-        prompt: text,
+        prompt,
         conversationId:
           resumeOptions?.task.conversationId ??
           activeConversationIdRef.current ??
           history.activeId,
-        modelId,
+        modelId: provider.modelId,
         provider,
         contextMessages,
+        thinking: thinking ? { level: thinking, ...(info?.thinking?.budget ? { budget: true } : {}) } : undefined,
         resumeTask: resumeOptions?.task ?? null,
         keepPartial: resumeOptions?.keepPartial ?? false,
         onConversationCreated: conv => {
@@ -878,19 +865,22 @@ export function FolioAIPanel({ userName, isFullscreen = false, onBackToFolio }: 
           history.upsertConversation(conv);
         },
       });
+      void rememberFiles(started.userMessageId, sending);
       setTasksById(prev => ({ ...prev, [started.task.id]: started.task }));
     } catch (error) {
       setGenerationError(visibleError(error));
+      // Nothing was sent, so put the message back where it can be tried again.
+      if (fromBox) {
+        setDraft(current => current || boxText);
+        if (!filesRef.current.length) updateFiles(attached);
+      }
+    } finally {
+      sendingRef.current = false;
     }
   }
 
   async function stopGeneration() {
     await cancelActiveAITask(activeConversationTask?.id);
-  }
-
-  function submit(event: FormEvent) {
-    event.preventDefault();
-    void sendMessage();
   }
 
   async function startNewConversation() {
@@ -902,6 +892,8 @@ export function FolioAIPanel({ userName, isFullscreen = false, onBackToFolio }: 
     setTasksById({});
     setPlans({});
     setDraft("");
+    updateFiles([]);
+    setNotice("");
     setGenerationError("");
     loadedConversation.current = null;
     activeConversationIdRef.current = null;
@@ -934,6 +926,8 @@ export function FolioAIPanel({ userName, isFullscreen = false, onBackToFolio }: 
     setTasksById({});
     setPlans({});
     setDraft("");
+    updateFiles([]);
+    setNotice("");
     setGenerationError("");
     loadedConversation.current = null;
     activeConversationIdRef.current = null;
@@ -1072,8 +1066,6 @@ export function FolioAIPanel({ userName, isFullscreen = false, onBackToFolio }: 
     return () => window.clearInterval(poll);
   }, [history.activeId, activeConversationTask]);
 
-  const canGenerate = modelState === "ready" && !generating && !pendingSyncTask && !runningPlan;
-
   const reassuranceText = useMemo(() => {
     if (!generating) return null;
     if (elapsedSeconds >= 180) {
@@ -1086,69 +1078,59 @@ export function FolioAIPanel({ userName, isFullscreen = false, onBackToFolio }: 
   }, [generating, elapsedSeconds]);
 
   const displayName = userName?.trim().split(/\s+/)[0] ?? "";
+  const assistantName = prefs?.assistantName?.trim() || "Folio AI";
+  const busy = generating || Boolean(pendingSyncTask) || Boolean(runningPlan);
+  const local = isLocalMode();
+  const connection = modelState === "ready" ? providerLabel : modelState === "error" ? "AI connection needs attention" : "Connecting to your AI provider…";
+  const errorText = generationError || history.error
+    || (pendingSyncTask ? "Your response is ready, but it hasn’t been saved to your account yet. Retry saving when you’re online." : "");
 
-  const composer = (
-    <form className={`fa-composer${messages.length === 0 ? " is-hero" : ""}`} onSubmit={submit}>
-      <label className="sr-only" htmlFor="folio-ai-message">Message Folio AI</label>
-      <textarea id="folio-ai-message" value={draft} maxLength={FOLIO_AI_CONFIG.maxInputCharacters} rows={2} disabled={generating || Boolean(pendingSyncTask) || modelState === "loading" || Boolean(runningPlan)} placeholder={modelState === "ready" ? `Ask ${prefs?.assistantName ?? "Folio AI"} anything…` : "Connecting your AI…"} onChange={event => setDraft(event.target.value)} onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void sendMessage(); } }} />
-      <div className="fa-composer-footer">
-        <button type="button" className="fa-model-pill" onClick={() => setAiSettingsOpen(true)} title="Change provider & model">
-          <span className="fa-model-pill-dot" aria-hidden="true" />
-          <span className="fa-model-pill-label">{providerLabel}</span>
-          <ChevronDown size={12} />
-        </button>
-        <div className="fa-composer-actions">
-          <span className="fa-composer-count" title="Enter to send · Shift+Enter for a new line">{draft.length.toLocaleString()} / {FOLIO_AI_CONFIG.maxInputCharacters.toLocaleString()}</span>
-          {generating ? <button type="button" className="fa-stop-button" onClick={() => void stopGeneration()} title="Stop generation"><Square size={13} fill="currentColor" /><span>Stop</span></button> : <button type="submit" className="fa-send-button" aria-label="Send message" title="Send · Enter" disabled={!canGenerate || !draft.trim() || draft.length > FOLIO_AI_CONFIG.maxInputCharacters}><Send size={15} /></button>}
-        </div>
-      </div>
-    </form>
+  function openConversation(id: string) {
+    if (id !== history.activeId) {
+      loadedConversation.current = null;
+      history.setActiveId(id);
+    }
+    if (window.matchMedia(NARROW).matches) showHistory(false);
+  }
+
+  function toggleHistory(button: HTMLButtonElement) {
+    historyToggleRef.current = button;
+    showHistory(!historyOpen);
+  }
+
+  const historyButton = (className: string) => (
+    <button type="button" className={className} aria-label="Chats" title={historyOpen ? "Hide chats" : "Show chats"} aria-expanded={historyOpen} aria-controls={historyOpen ? "fa2-history" : undefined} onClick={event => toggleHistory(event.currentTarget)}>
+      <PanelLeft size={16} />
+    </button>
+  );
+  const settingsButton = (className: string) => (
+    <button type="button" className={className} aria-label="AI settings" title="AI providers and keys" onClick={() => setAiSettingsOpen(true)}>
+      <Settings size={17} />
+    </button>
   );
 
   return (
-    <section className={`folio-ai-page${isFullscreen ? " is-fullscreen" : ""}`} aria-label="Folio AI workspace assistant">
-      <header className="fa-page-header">
-        <div className="fa-page-title">
-          {isFullscreen && onBackToFolio ? (
-            <button type="button" className="fa-back-button" onClick={onBackToFolio} aria-label="Go back to Folio">
-              <ArrowLeft size={15} />
-              <span>Back to Folio</span>
-            </button>
-          ) : null}
-          <span className="fa-brand-icon"><FolioLogoMark size={isFullscreen ? 30 : 28} /></span>
-          <div><span className="eyebrow">BRING YOUR OWN KEY · BYOK</span><h1>Folio AI</h1></div>
-        </div>
-        <div className="fa-page-actions">
-          <button type="button" className="fa-theme-toggle" aria-label={`Switch to ${nextTheme} theme`} title={`Switch to ${nextTheme} theme`} onClick={() => setAppTheme(nextTheme)}>{appTheme === "dark" ? <Sun size={16} /> : <Moon size={15} />}</button>
-          <button type="button" className="pj-btn is-ghost is-sm" onClick={() => setAiSettingsOpen(true)}><KeyRound size={13} />AI key</button>
-          <button type="button" className="fa-icon-pill" aria-label="Assistant preferences" title="Assistant preferences" onClick={() => setSettingsOpen(true)}><Settings2 size={15} /></button>
-        </div>
-      </header>
-
-      <div className="fa-layout">
-        <aside className="fa-history-sidebar" aria-label="Conversation navigation">
-          <button type="button" className="fa-new-conversation" disabled={generating || Boolean(pendingSyncTask) || Boolean(runningPlan)} onClick={() => setClearConfirm(true)}>
+    <section className="folio-ai-page fa2" aria-label="Folio AI workspace assistant" data-history={historyOpen ? "open" : "closed"}>
+      {historyOpen && <button type="button" className="fa2-scrim" aria-label="Close chats" tabIndex={-1} onClick={() => showHistory(false)} />}
+      {historyOpen && (
+        <aside className="fa2-history" id="fa2-history" aria-label="Conversation navigation">
+          <div className="fa2-history-head">
+            <h2>Chats</h2>
+            <button type="button" className="fa2-round is-small" aria-label="Hide chats" onClick={() => { showHistory(false); historyToggleRef.current?.focus(); }}><X size={14} /></button>
+          </div>
+          <button type="button" className="fa-new-conversation" disabled={busy} onClick={() => { if (messages.length) setClearConfirm(true); else showHistory(false); }}>
             <Plus size={15} />New chat
           </button>
-          <nav className="fa-side-nav" aria-label="Folio AI shortcuts">
-            <button type="button" className={`fa-side-nav-item${messages.length === 0 ? " is-active" : ""}`} disabled={generating || Boolean(pendingSyncTask) || Boolean(runningPlan)} onClick={() => { if (messages.length) setClearConfirm(true); }}><Home size={15} /><span>Home</span></button>
-            <a className="fa-side-nav-item" href="/docs/ai" target="_blank" rel="noopener noreferrer" onClick={openFolioAIDocs}><Compass size={15} /><span>Explore Folio AI</span><ExternalLink size={12} className="fa-side-nav-ext" aria-hidden="true" /></a>
-          </nav>
-          <div className="fa-history-heading"><span>CHATS</span><MessageSquare size={13} /></div>
           <nav className="fa-history-list" aria-label="Recent conversations">
-            {history.conversations.length ? history.conversations.slice(0, 12).map(conversation => (
+            {history.conversations.length ? history.conversations.map(conversation => (
               <div className="fa-history-row" key={conversation.id}>
                 <button
                   type="button"
                   className={`fa-history-item${conversation.id === history.activeId ? " is-active" : ""}`}
                   title={conversation.title}
-                  disabled={generating || Boolean(pendingSyncTask) || Boolean(runningPlan)}
-                  onClick={() => {
-                    if (conversation.id !== history.activeId) {
-                      loadedConversation.current = null;
-                      history.setActiveId(conversation.id);
-                    }
-                  }}
+                  aria-current={conversation.id === history.activeId ? "true" : undefined}
+                  disabled={busy}
+                  onClick={() => openConversation(conversation.id)}
                 >
                   <MessageSquare size={13} /><span>{conversation.title || "New conversation"}</span>
                 </button>
@@ -1157,7 +1139,7 @@ export function FolioAIPanel({ userName, isFullscreen = false, onBackToFolio }: 
                   trigger={<Ellipsis size={15} />}
                   triggerClassName="fa-history-menu-trigger"
                   width={196}
-                  disabled={generating || Boolean(pendingSyncTask) || Boolean(runningPlan)}
+                  disabled={busy}
                 >
                   {close => <>
                     <MenuLabel>{conversation.title || "Conversation"}</MenuLabel>
@@ -1169,284 +1151,277 @@ export function FolioAIPanel({ userName, isFullscreen = false, onBackToFolio }: 
               </div>
             )) : <p className="fa-history-empty">{history.loading ? "Loading your conversations…" : "Your conversations will appear here."}</p>}
           </nav>
-          <div className="fa-history-footer"><ShieldCheck size={14} /><span><strong>Clear by design</strong><small>Messages go to your chosen AI provider with your own key.</small></span></div>
-          <div className="fa-side-user" aria-label="Account">
-            <span className="fa-side-user-avatar" aria-hidden="true">{initialsOf(userName)}</span>
-            <span className="fa-side-user-copy"><strong>{userName?.trim() || "You"}</strong><small>Using your own AI key</small></span>
-          </div>
+          <a className="fa-side-nav-item" href="/docs/ai" target="_blank" rel="noopener noreferrer" onClick={openFolioAIDocs}><Compass size={15} /><span>Explore Folio AI</span><ExternalLink size={12} className="fa-side-nav-ext" aria-hidden="true" /></a>
         </aside>
-        <section className="fa-chat-card" aria-label="Folio AI conversation">
-          <header className="fa-chat-header">
-            <div className="fa-model-state">{messages.length > 0 && <AIAvatar state={assistantState} size={34} live />}<div><strong>{prefs?.assistantName ?? "Folio AI"}</strong><small>{modelState === "ready" ? providerLabel : modelState === "error" ? "AI connection needs attention" : "Connecting to your AI provider…"}</small></div></div>
-            <div className="fa-chat-tools">
-              <button type="button" className="fa-model-pill" onClick={() => setAiSettingsOpen(true)} title="Change provider & model">
-                <span className="fa-model-pill-dot" aria-hidden="true" />
-                <span className="fa-model-pill-label">{providerLabel}</span>
-                <ChevronDown size={12} />
-              </button>
-              <button type="button" className="fa-tool" disabled={!messages.length || generating || Boolean(pendingSyncTask) || Boolean(runningPlan)} onClick={() => setClearConfirm(true)}><Trash2 size={14} /><span>New chat</span></button>
-            </div>
-          </header>
-          {modelError && (
-            <div className="fa-alert is-error" role="alert">
-              <AlertTriangle size={16} />
-              <span>{modelError}</span>
-              <button type="button" className="pj-btn is-secondary is-sm" onClick={() => setAiSettingsOpen(true)}>
-                <KeyRound size={13} />AI Settings
-              </button>
-              <button type="button" className="pj-btn is-secondary is-sm" disabled={modelState === "loading"} onClick={() => void connectToAI()}>
-                {modelState === "loading" ? <Spinner size={13} /> : <RotateCcw size={13} />}Retry
-              </button>
-            </div>
-          )}
+      )}
 
-          {generating && activeConversationTask && (
-            <div className="fa-live-task-bar" role="status" aria-live="polite">
-              <div className="fa-live-task-main">
-                <span className="fa-live-pulse" aria-hidden="true" />
-                <div className="fa-live-task-copy">
-                  <div className="fa-live-task-top">
-                    <span className={`fa-task-badge is-${activeConversationTask.status}`}>
-                      {STATUS_BADGE_LABELS[activeConversationTask.status]}
-                    </span>
-                    <strong>{activeConversationTask.stage || "Working on your request…"}</strong>
-                    <span className="fa-live-elapsed">
-                      <Clock3 size={11} />
-                      {formatElapsed(elapsedSeconds)}
-                    </span>
-                  </div>
-                  {reassuranceText && <p className="fa-live-reassurance">{reassuranceText}</p>}
+      <div className="fa2-stage">
+        <header className="fa2-top">
+          <div className="fa-model-state fa2-brand">
+            <BrandMark />
+            <div>
+              <h1>Folio AI</h1>
+              <small>{assistantName === "Folio AI" ? connection : `${assistantName} · ${connection}`}</small>
+            </div>
+          </div>
+          <div className="fa2-top-actions">
+            {historyButton("fa2-round fa2-narrow-only")}
+            {settingsButton("fa2-round fa2-narrow-only")}
+            {messages.length > 0 && <button type="button" className="fa2-round" aria-label="New chat" title="New chat" disabled={busy} onClick={() => setClearConfirm(true)}><Plus size={17} /></button>}
+            <button type="button" className="fa2-round fa2-me" aria-label="Assistant preferences" title="Assistant preferences" disabled={!prefs} onClick={() => setSettingsOpen(true)}>{initialsOf(userName)}</button>
+          </div>
+        </header>
+
+        {modelError && (
+          <div className="fa-alert is-error" role="alert">
+            <AlertTriangle size={16} />
+            <span>{modelError}</span>
+            <button type="button" className="pj-btn is-secondary is-sm" onClick={() => setAiSettingsOpen(true)}>AI Settings</button>
+            <button type="button" className="pj-btn is-secondary is-sm" disabled={modelState === "loading"} onClick={() => void connectToAI()}>
+              {modelState === "loading" ? <Spinner size={13} /> : <RotateCcw size={13} />}Retry
+            </button>
+          </div>
+        )}
+        {active && provider && gone && (
+          <div className="fa2-banner is-warning" role="status">
+            <AlertTriangle size={14} aria-hidden="true" />
+            <span>{provider.shortLabel} no longer offers “{active.model}”.</span>
+            {replacement && replacement.id !== active.model && <button type="button" className="pj-btn is-secondary is-sm" disabled={busy} onClick={() => void pickModel(active.provider, replacement.id)}>Switch to {replacement.label}</button>}
+            <button type="button" className="pj-btn is-ghost is-sm" onClick={() => setAiSettingsOpen(true)}>Choose another</button>
+          </div>
+        )}
+        {active && provider && !gone && info?.retiring && (
+          <div className="fa2-banner is-warning" role="status">
+            <Info size={14} aria-hidden="true" />
+            <span>{provider.shortLabel} is retiring “{modelLabel}”. Pick a newer model when you can.</span>
+            <button type="button" className="pj-btn is-ghost is-sm" onClick={() => setAiSettingsOpen(true)}>Choose a model</button>
+          </div>
+        )}
+        {notice && (
+          <div className="fa2-banner" role="status">
+            <Info size={14} aria-hidden="true" />
+            <span>{notice}</span>
+            <button type="button" className="fa2-banner-close" aria-label="Dismiss" onClick={() => setNotice("")}><X size={13} /></button>
+          </div>
+        )}
+
+        {generating && activeConversationTask && (
+          <div className="fa-live-task-bar" role="status" aria-live="polite">
+            <div className="fa-live-task-main">
+              <span className="fa-live-pulse" aria-hidden="true" />
+              <div className="fa-live-task-copy">
+                <div className="fa-live-task-top">
+                  <span className={`fa-task-badge is-${activeConversationTask.status}`}>
+                    {STATUS_BADGE_LABELS[activeConversationTask.status]}
+                  </span>
+                  <strong>{activeConversationTask.stage || "Working on your request…"}</strong>
+                  <span className="fa-live-elapsed">
+                    <Clock3 size={11} />
+                    {formatElapsed(elapsedSeconds)}
+                  </span>
                 </div>
-                <button
-                  type="button"
-                  className="fa-stop-button is-compact"
-                  onClick={() => void stopGeneration()}
-                >
-                  <Square size={11} fill="currentColor" />
-                  <span>Cancel task</span>
+                {reassuranceText && <p className="fa-live-reassurance">{reassuranceText}</p>}
+              </div>
+              <button
+                type="button"
+                className="fa-stop-button is-compact"
+                onClick={() => void stopGeneration()}
+              >
+                <Square size={11} fill="currentColor" />
+                <span>Cancel task</span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {messages.length === 0 ? (
+          <div className="fa2-home">
+            <div className="fa2-hero">
+              <button type="button" className="fa-hero-poke fa2-hero-mark" onClick={pokeMascot} aria-label={`Say hi to ${assistantName}`} title="Say hi">
+                <AIAvatar state={assistantState} size={44} live entrance />
+              </button>
+              <h2><span>Hi, {displayName || "there"}</span>Can I help you with anything?</h2>
+              <p>Ask about your work, or tell me what you’re planning. Nothing in your workspace changes until you say yes.</p>
+            </div>
+            <div className="fa2-cards">
+              {STARTERS.map(({ title, hint, prompt, icon: Icon }) => (
+                <button type="button" key={title} disabled={modelState === "loading" || busy} onClick={() => { if (modelState === "ready") void sendMessage(prompt); else setDraft(prompt); }}>
+                  <span aria-hidden="true"><Icon size={15} /></span>
+                  <strong>{title}</strong>
+                  <small>{hint}</small>
                 </button>
-              </div>
+              ))}
             </div>
-          )}
+          </div>
+        ) : (
+          <div
+            className="fa-messages"
+            aria-live="polite"
+            ref={messagesContainerRef}
+            onWheel={event => {
+              if (event.deltaY < 0) stickToBottomRef.current = false;
+            }}
+            onTouchStart={() => {
+              stickToBottomRef.current = false;
+            }}
+            onScroll={event => {
+              const container = event.currentTarget;
+              const atBottom = container.scrollHeight - container.scrollTop - container.clientHeight < 24;
+              stickToBottomRef.current = atBottom;
+              setShowScrollToLatest(!atBottom);
+            }}
+          >
+            {messages.map(message => {
+              const plan = plans[message.id];
+              const task =
+                (message.taskId ? tasksById[message.taskId] : undefined) ??
+                (message.generationId
+                  ? Object.values(tasksById).find(t => t.generationId === message.generationId)
+                  : undefined);
+              const taskStatus = task?.status ?? message.taskStatus;
+              const isMsgRunning =
+                message.role === "assistant" &&
+                (taskStatus === "queued" || taskStatus === "running");
+              const isMsgFailed =
+                message.role === "assistant" &&
+                (taskStatus === "failed" || message.generationStatus === "error");
+              const isMsgCancelled =
+                message.role === "assistant" &&
+                (taskStatus === "cancelled" || message.generationStatus === "cancelled");
+              const sent = message.role === "user" ? splitAttachmentNote(message.content) : null;
 
-          {messages.length === 0 ? (
-            <div className="fa-hero">
-              <div className="fa-hero-mark">
-                <button type="button" className="fa-hero-poke" onClick={pokeMascot} aria-label={`Say hi to ${prefs?.assistantName ?? "Folio AI"}`} title="Say hi">
-                  <AIAvatar state={assistantState} size={56} live entrance />
-                </button>
-              </div>
-              <div className="fa-hero-greeting">
-                <h2>{daypartGreeting()}{displayName ? `, ${displayName}` : ""}</h2>
-                <p>How can I help you?</p>
-              </div>
-              {composer}
-              <div className="fa-hero-chips">
-                {EXAMPLES.map(({ text, icon: Icon }) => (
-                  <button type="button" key={text} disabled={modelState === "loading" || Boolean(pendingSyncTask) || Boolean(runningPlan)} onClick={() => { if (modelState === "ready") void sendMessage(text); else setDraft(text); }}>
-                    <Icon size={14} /><span>{text}</span>
-                  </button>
-                ))}
-              </div>
-              <div className="fa-hero-widgets">
-                <div className="fa-hero-card">
-                  <span className="fa-hero-badge">NEW</span>
-                  <strong>Workspace-aware chat</strong>
-                  <p>{prefs?.assistantName ?? "Folio AI"} answers using your live projects, tasks, and ideas — and every workspace change waits for your review.</p>
-                </div>
-              </div>
-              {history.conversations.length > 0 && (
-                <div className="fa-hero-recent">
-                  <div className="fa-hero-recent-head"><span>Your recent chats</span><ChevronRight size={14} /></div>
-                  <div className="fa-hero-recent-grid">
-                    {history.conversations.slice(0, 3).map(conversation => (
-                      <button
-                        key={conversation.id}
-                        type="button"
-                        className="fa-hero-recent-card"
-                        disabled={generating || Boolean(pendingSyncTask) || Boolean(runningPlan)}
-                        onClick={() => {
-                          if (conversation.id !== history.activeId) {
-                            loadedConversation.current = null;
-                            history.setActiveId(conversation.id);
-                          }
-                        }}
-                      >
-                        <MessageSquare size={14} />
-                        <span className="fa-hero-recent-title">{conversation.title || "New conversation"}</span>
-                        <small>{timeAgo(conversation.lastMessageAt)}</small>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-          ) : (
-            <div
-              className="fa-messages"
-              aria-live="polite"
-              ref={messagesContainerRef}
-              onWheel={event => {
-                if (event.deltaY < 0) stickToBottomRef.current = false;
-              }}
-              onTouchStart={() => {
-                stickToBottomRef.current = false;
-              }}
-              onScroll={event => {
-                const container = event.currentTarget;
-                const atBottom = container.scrollHeight - container.scrollTop - container.clientHeight < 24;
-                stickToBottomRef.current = atBottom;
-                setShowScrollToLatest(!atBottom);
-              }}
-            >
-              {messages.map(message => {
-                const plan = plans[message.id];
-                const task =
-                  (message.taskId ? tasksById[message.taskId] : undefined) ??
-                  (message.generationId
-                    ? Object.values(tasksById).find(t => t.generationId === message.generationId)
-                    : undefined);
-                const taskStatus = task?.status ?? message.taskStatus;
-                const isMsgRunning =
-                  message.role === "assistant" &&
-                  (taskStatus === "queued" || taskStatus === "running");
-                const isMsgFailed =
-                  message.role === "assistant" &&
-                  (taskStatus === "failed" || message.generationStatus === "error");
-                const isMsgCancelled =
-                  message.role === "assistant" &&
-                  (taskStatus === "cancelled" || message.generationStatus === "cancelled");
+              return (
+                <article className={`fa-message is-${message.role} ${message.generationStatus ? `is-${message.generationStatus}` : ""}`} key={message.id}>
+                  <span className={`fa-avatar ${message.role === "assistant" ? "is-ai" : "is-user"}`}>{message.role === "assistant" ? <AIAvatar size={26} state={isMsgRunning ? (message.content.trim() ? "responding" : "thinking") : isMsgFailed ? "error" : "idle"} /> : <span>{initialsOf(userName)}</span>}</span>
+                  <div className="fa-message-body">
+                    <div className="fa-message-label">
+                      {message.role === "assistant" ? prefs?.assistantName ?? "Folio AI" : "You"}
+                      {message.role === "assistant" && taskStatus && (
+                        <span className={`fa-task-badge is-${taskStatus}`}>
+                          {STATUS_BADGE_LABELS[taskStatus]}
+                        </span>
+                      )}
+                      {isMsgCancelled && !taskStatus && <em>Stopped</em>}
+                    </div>
 
-                return (
-                  <article className={`fa-message is-${message.role} ${message.generationStatus ? `is-${message.generationStatus}` : ""}`} key={message.id}>
-                    <span className={`fa-avatar ${message.role === "assistant" ? "is-ai" : "is-user"}`}>{message.role === "assistant" ? <AIAvatar size={26} state={isMsgRunning ? (message.content.trim() ? "responding" : "thinking") : isMsgFailed ? "error" : "idle"} /> : <span>{initialsOf(userName)}</span>}</span>
-                    <div className="fa-message-body">
-                      <div className="fa-message-label">
-                        {message.role === "assistant" ? prefs?.assistantName ?? "Folio AI" : "You"}
-                        {message.role === "assistant" && taskStatus && (
-                          <span className={`fa-task-badge is-${taskStatus}`}>
-                            {STATUS_BADGE_LABELS[taskStatus]}
+                    {message.content ? (
+                      <div className={`fa-message-text${message.role === "assistant" ? " is-assistant" : ""}`}>
+                        {message.role === "assistant"
+                          ? <FolioAIMarkdown content={visibleText(message.content)} />
+                          : sent?.text}
+                        {sent && sent.names.length > 0 && (
+                          <ul className="fa2-sent-files" aria-label="Attached files">
+                            {sent.names.map((name, index) => <li key={`${name}-${index}`}><FileText size={12} aria-hidden="true" />{name}</li>)}
+                          </ul>
+                        )}
+                        {(isMsgFailed || isMsgCancelled) && (
+                          <span className="fa-partial-badge">
+                            Partial output preserved
                           </span>
                         )}
-                        {isMsgCancelled && !taskStatus && <em>Stopped</em>}
                       </div>
+                    ) : isMsgRunning ? (
+                      <div className="fa-thinking">
+                        <i /><i /><i />
+                        <span>{task?.stage || message.stage || "Your assistant is thinking…"}</span>
+                      </div>
+                    ) : null}
 
-                      {message.content ? (
-                        <div className={`fa-message-text${message.role === "assistant" ? " is-assistant" : ""}`}>
-                          {message.role === "assistant"
-                            ? <FolioAIMarkdown content={visibleText(message.content)} />
-                            : message.content}
-                          {(isMsgFailed || isMsgCancelled) && (
-                            <span className="fa-partial-badge">
-                              Partial output preserved
-                            </span>
-                          )}
-                        </div>
-                      ) : isMsgRunning ? (
-                        <div className="fa-thinking">
-                          <i /><i /><i />
-                          <span>{task?.stage || message.stage || "Your assistant is thinking…"}</span>
-                        </div>
-                      ) : null}
-
-                      {isMsgFailed && task && (
-                        <div className="fa-task-error-card" role="alert">
-                          <div className="fa-task-error-copy">
-                            <AlertTriangle size={14} />
-                            <div>
-                              <strong>{task.stage || "Task interrupted before completion"}</strong>
-                              <p>{task.errorMessage || "The AI task did not complete. Any partial output was saved."}</p>
-                            </div>
+                    {isMsgFailed && task && (
+                      <div className="fa-task-error-card" role="alert">
+                        <div className="fa-task-error-copy">
+                          <AlertTriangle size={14} />
+                          <div>
+                            <strong>{task.stage || "Task interrupted before completion"}</strong>
+                            <p>{task.errorMessage || "The AI task did not complete. Any partial output was saved."}</p>
                           </div>
-                          <div className="fa-task-error-actions">
-                            {task.partialContent.trim().length > 0 && (
-                              <button
-                                type="button"
-                                className="pj-btn is-secondary is-sm"
-                                disabled={generating || Boolean(runningPlan)}
-                                onClick={() => void sendMessage(task.prompt, { task, keepPartial: true })}
-                              >
-                                <Play size={12} />
-                                Resume from partial output
-                              </button>
-                            )}
+                        </div>
+                        <div className="fa-task-error-actions">
+                          {task.partialContent.trim().length > 0 && (
                             <button
                               type="button"
-                              className="pj-btn is-primary is-sm"
+                              className="pj-btn is-secondary is-sm"
                               disabled={generating || Boolean(runningPlan)}
-                              onClick={() => void sendMessage(task.prompt, { task, keepPartial: false })}
+                              onClick={() => void sendMessage(task.prompt, { task, keepPartial: true })}
                             >
-                              <RotateCcw size={12} />
-                              Retry task
+                              <Play size={12} />
+                              Resume from partial output
                             </button>
-                          </div>
+                          )}
+                          <button
+                            type="button"
+                            className="pj-btn is-primary is-sm"
+                            disabled={generating || Boolean(runningPlan)}
+                            onClick={() => void sendMessage(task.prompt, { task, keepPartial: false })}
+                          >
+                            <RotateCcw size={12} />
+                            Retry task
+                          </button>
                         </div>
-                      )}
+                      </div>
+                    )}
 
-                      {message.role === "assistant" && !isMsgRunning && !isMsgFailed && message.content && (() => {
-                        const questions = questionsOf(message.content);
-                        if (!questions) return null;
-                        return (
-                          <QuestionCard
-                            questions={questions}
-                            answered={messages.indexOf(message) < messages.length - 1}
-                            disabled={generating || Boolean(pendingSyncTask) || Boolean(runningPlan) || modelState !== "ready"}
-                            onSubmit={answer => void sendMessage(answer)}
-                          />
-                        );
-                      })()}
-
-                      {plan && message.role === "assistant" && (
-                        <ActionPreviewCard
-                          messageId={message.id}
-                          actions={plan.actions}
-                          status={plan.status}
-                          results={plan.results}
-                          names={itemNames}
-                          onExecute={(id, actions) => void executePlan(id, actions)}
+                    {message.role === "assistant" && !isMsgRunning && !isMsgFailed && message.content && (() => {
+                      const questions = questionsOf(message.content);
+                      if (!questions) return null;
+                      return (
+                        <QuestionCard
+                          questions={questions}
+                          answered={messages.indexOf(message) < messages.length - 1}
+                          disabled={generating || Boolean(pendingSyncTask) || Boolean(runningPlan) || modelState !== "ready"}
+                          onSubmit={answer => void sendMessage(answer)}
                         />
-                      )}
-                      {message.role === "assistant" && message.content && (
-                        <button
-                          type="button"
-                          className="fa-copy"
-                          aria-label={copyId === message.id ? "Copied response" : "Copy response"}
-                          onClick={() => void copyMessage(message)}
-                        >
-                          {copyId === message.id ? <Check size={13} /> : <Copy size={13} />}
-                          {copyId === message.id ? "Copied" : "Copy"}
-                        </button>
-                      )}
-                    </div>
-                  </article>
-                );
-              })}
-              {showScrollToLatest && (
-                <button
-                  type="button"
-                  className="fa-scroll-latest"
-                  onClick={() => {
-                    stickToBottomRef.current = true;
-                    setShowScrollToLatest(false);
-                    const container = messagesContainerRef.current;
-                    if (container) container.scrollTop = container.scrollHeight;
-                  }}
-                >
-                  Latest message
-                  <ChevronDown size={14} />
-                </button>
-              )}
-            </div>
-          )}
+                      );
+                    })()}
 
-          {(generationError || history.error || pendingSyncTask) && (
+                    {plan && message.role === "assistant" && (
+                      <ActionPreviewCard
+                        messageId={message.id}
+                        actions={plan.actions}
+                        status={plan.status}
+                        results={plan.results}
+                        names={itemNames}
+                        onExecute={(id, actions) => void executePlan(id, actions)}
+                      />
+                    )}
+                    {message.role === "assistant" && message.content && (
+                      <button
+                        type="button"
+                        className="fa-copy"
+                        aria-label={copyId === message.id ? "Copied response" : "Copy response"}
+                        onClick={() => void copyMessage(message)}
+                      >
+                        {copyId === message.id ? <Check size={13} /> : <Copy size={13} />}
+                        {copyId === message.id ? "Copied" : "Copy"}
+                      </button>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
+            {showScrollToLatest && (
+              <button
+                type="button"
+                className="fa-scroll-latest"
+                onClick={() => {
+                  stickToBottomRef.current = true;
+                  setShowScrollToLatest(false);
+                  const container = messagesContainerRef.current;
+                  if (container) container.scrollTop = container.scrollHeight;
+                }}
+              >
+                Latest message
+                <ChevronDown size={14} />
+              </button>
+            )}
+          </div>
+        )}
+
+        <div className="fa2-dock">
+          {errorText && (
             <div className="fa-alert is-error" role="alert">
               <AlertTriangle size={16} />
-              <span>
-                {generationError || history.error
-                  ? generationError || history.error
-                  : "Your response is ready, but it hasn’t been saved to your account yet. Retry saving when you’re online."}
-              </span>
+              <span>{errorText}</span>
               {pendingSyncTask && (
                 <button type="button" className="pj-btn is-secondary is-sm" onClick={() => void retryPendingSave()}>
                   Retry saving
@@ -1454,18 +1429,48 @@ export function FolioAIPanel({ userName, isFullscreen = false, onBackToFolio }: 
               )}
             </div>
           )}
-
-          {messages.length > 0 && composer}
-          <footer className="fa-chat-foot"><ShieldCheck size={13} />Messages are processed by your own AI provider with your key. Folio history stays with your account.</footer>
-        </section>
-
-        <aside className="fa-side-column">
-          <details ref={capabilitiesRef} className="fa-capabilities fa-advanced-details"><summary><Sparkles size={14} />What Folio AI can do</summary><p>Organize projects, tasks, ideas, calendar events, and reminders after you review a plan. Folio AI never touches the database directly or runs arbitrary SQL.</p><div className="fa-cap-status"><Check size={13} />Runs on your own AI key — your provider’s own limits apply</div><div className="fa-cap-status is-future"><ShieldCheck size={12} />Workspace changes always need your confirmation</div></details>
-        </aside>
+          <div className="fa2-dock-row">
+            {settingsButton("fa2-round is-dark fa2-wide-only")}
+            <Composer
+              draft={draft}
+              maxLength={FOLIO_AI_CONFIG.maxInputCharacters}
+              placeholder={modelState === "loading" ? "Connecting your AI…" : `Ask ${assistantName} anything…`}
+              locked={busy || modelState === "loading"}
+              canSend={modelState === "ready" && !busy}
+              generating={generating}
+              files={files}
+              reading={reading}
+              info={info}
+              thinking={thinking}
+              modelPicker={
+                <ModelPicker
+                  status={status}
+                  label={modelLabel}
+                  disabled={busy || modelState === "loading"}
+                  onPick={(nextProvider, model) => void pickModel(nextProvider, model)}
+                  onOpenSettings={() => setAiSettingsOpen(true)}
+                />
+              }
+              onDraft={setDraft}
+              onSend={() => void sendMessage()}
+              onStop={() => void stopGeneration()}
+              onAddFiles={chosen => void addFiles(chosen)}
+              onRemoveFile={index => updateFiles(filesRef.current.filter((_, position) => position !== index))}
+              onThinking={chooseThinking}
+            />
+          </div>
+          <footer className="fa-chat-foot">
+            <ShieldCheck size={12} />
+            {local
+              ? "Your key and chats stay on this computer. Messages go straight to your AI provider."
+              : "Messages are processed by your own AI provider with your key. Folio history stays with your account."}
+          </footer>
+        </div>
+        {historyButton("fa2-round fa2-wide-only fa2-history-toggle")}
       </div>
 
       {settingsOpen && prefs && (
-        <Modal title="Assistant preferences" subtitle="Your preferences are stored with your Folio account." onClose={() => setSettingsOpen(false)} className="fa-settings-modal">
+        <Modal title="Assistant preferences" subtitle={isLocalMode() ? "Your preferences are saved on this computer." : "Your preferences are stored with your Folio account."} onClose={() => setSettingsOpen(false)} className="fa-settings-modal">
           <div className="fa-settings-body">
             <section className="fa-settings-section"><h3>Assistant identity</h3>
               <label className="fa-settings-field"><span>Name</span><input value={prefs.assistantName} maxLength={40} onChange={event => setPrefs({ ...prefs, assistantName: event.target.value })} /></label>
@@ -1484,6 +1489,8 @@ export function FolioAIPanel({ userName, isFullscreen = false, onBackToFolio }: 
           onSaved={() => {
             resetAIProvider();
             providerRef.current = null;
+            setCatalog(null);
+            setNotice("");
             void connectToAI();
           }}
         />

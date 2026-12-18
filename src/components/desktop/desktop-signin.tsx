@@ -19,7 +19,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { DESKTOP_APP_VERSION } from "@/lib/desktop-downloads";
-import { Eye, EyeOff, HardDrive, Loader2, Scale, ShieldCheck } from "lucide-react";
+import { ArrowLeft, Eye, EyeOff, HardDrive, Laptop, Loader2, Scale, ShieldCheck } from "lucide-react";
 import {
   desktopSignInWithPassword,
   desktopSignUpWithPassword,
@@ -27,6 +27,7 @@ import {
   desktopPollOAuth,
   isNetworkError,
   openDesktopOAuth,
+  startLocalSession,
 } from "@/lib/desktop/auth-store";
 import {
   DEFAULT_DESKTOP_API_BASE,
@@ -89,6 +90,9 @@ export function DesktopSignIn({
   initialMode = "login",
 }: DesktopSignInProps) {
   const [mode, setMode] = useState<"login" | "register">(initialMode);
+  // "local" is the no-account choice: everything stays on this computer.
+  const [view, setView] = useState<"account" | "local">("account");
+  const [localName, setLocalName] = useState("");
   const [name, setName] = useState("");
   const [email, setEmail] = useState(cachedEmail);
   const [password, setPassword] = useState("");
@@ -227,6 +231,21 @@ export function DesktopSignIn({
     }
   }
 
+  async function handleLocalStart(event: FormEvent) {
+    event.preventDefault();
+    if (busy) return;
+    setError("");
+    setBusy(true);
+    try {
+      await startLocalSession(localName);
+      // The gate opens the workspace as soon as the session is saved.
+    } catch (err) {
+      console.error("Could not start Folio as a local user.", err);
+      setError("Folio could not set up your space on this computer. Check that the disk is not full or read-only, then try again.");
+      setBusy(false);
+    }
+  }
+
   function handleSaveServer(e: FormEvent) {
     e.preventDefault();
     const ok = setDesktopApiBase(customServer);
@@ -241,10 +260,13 @@ export function DesktopSignIn({
 
   const serverHost = hostOf(desktopApiBase());
   const anyBusy = busy || oauthBusy !== null;
-  const heading =
-    reason === "expired" ? "Sign in again" : mode === "login" ? "Welcome back" : "Create your account";
-  const subheading =
-    reason === "expired"
+  const onLocalView = view === "local" && reason !== "expired";
+  const heading = onLocalView
+    ? "Folio local user"
+    : reason === "expired" ? "Sign in again" : mode === "login" ? "Welcome back" : "Create your account";
+  const subheading = onLocalView
+    ? "No account needed. Everything stays on this computer."
+    : reason === "expired"
       ? "Your sign-in expired. Sign in to keep your workspace syncing."
       : mode === "login"
       ? "Sign in to open your workspace."
@@ -275,6 +297,13 @@ export function DesktopSignIn({
               <div>
                 <strong>Works offline.</strong>
                 <span>Your workspace is kept on this computer and syncs when you are back online.</span>
+              </div>
+            </li>
+            <li>
+              <Laptop size={18} aria-hidden="true" />
+              <div>
+                <strong>No account? No problem.</strong>
+                <span>Choose “Folio local user” and keep everything on this computer only.</span>
               </div>
             </li>
             <li>
@@ -339,6 +368,37 @@ export function DesktopSignIn({
             <h2 id="fd-heading" className="fd-heading">{heading}</h2>
             <p className="fd-subheading">{subheading}</p>
 
+            {onLocalView ? (
+              <form className="fd-form fd-local" onSubmit={handleLocalStart}>
+                {error && <div className="fd-alert is-error" role="alert">{error}</div>}
+                <ul className="fd-local-points">
+                  <li>Your projects, tasks and ideas are saved <strong>only on this computer</strong>.</li>
+                  <li>No email, no password. It works without internet.</li>
+                  <li>Folio AI is optional. If you use it, your message and a short summary of your workspace (project names, task titles and similar) go <strong>straight from this computer to the AI provider you choose</strong>. Folio’s servers never see them.</li>
+                  <li>You can sign in to an account later, and choose whether to add this work to it.</li>
+                </ul>
+                <div className="fd-field">
+                  <label htmlFor="desktop-local-name">What should Folio call you?</label>
+                  <input
+                    id="desktop-local-name"
+                    name="local-name"
+                    type="text"
+                    autoComplete="given-name"
+                    maxLength={80}
+                    placeholder="Alex"
+                    value={localName}
+                    onChange={(e) => setLocalName(e.target.value)}
+                  />
+                </div>
+                <button className="fd-submit" type="submit" disabled={busy}>
+                  {busy ? (<><Loader2 size={16} className="fd-spin" /><span>Setting up…</span></>) : <span>Start using Folio</span>}
+                </button>
+                <button type="button" className="fd-back" disabled={busy} onClick={() => { setView("account"); setError(""); }}>
+                  <ArrowLeft size={15} aria-hidden="true" />Back to sign in
+                </button>
+              </form>
+            ) : (
+              <>
             <div className="fd-tabs" role="tablist" aria-label="Sign in or create an account">
               <button
                 type="button"
@@ -483,6 +543,21 @@ export function DesktopSignIn({
                 By continuing, you agree to the Folio Desktop License (Apache-2.0), Terms of Service, and Privacy Policy.
               </p>
             </form>
+
+                {reason !== "expired" && (
+                  <>
+                    <div className="fd-divider" role="separator"><span /><b>or</b><span /></div>
+                    <button type="button" className="fd-local-option" disabled={anyBusy} onClick={() => { setView("local"); setError(""); setNotice(""); }}>
+                      <Laptop size={20} aria-hidden="true" />
+                      <span>
+                        <strong>Use Folio as a local user</strong>
+                        <small>No account. Everything stays on this computer.</small>
+                      </span>
+                    </button>
+                  </>
+                )}
+              </>
+            )}
           </section>
         </div>
       </main>
@@ -706,6 +781,21 @@ const desktopAuthStyles = `
 
 .fd-tab:focus-visible, .fd-oauth-button:focus-visible, .fd-submit:focus-visible, .fd-eye:focus-visible { outline: 2px solid var(--fd-focus); outline-offset: 2px; }
 .fd-link:focus-visible, .fd-server-row button:focus-visible, .fd-server-row input:focus-visible { outline: 2px solid #d3c6f0; outline-offset: 2px; }
+
+.fd-local { gap: 16px; }
+.fd-local-points { margin: 0; padding: 0; list-style: none; display: grid; gap: 9px; font-size: 13.5px; line-height: 1.5; color: var(--fd-text); }
+.fd-local-points li { position: relative; padding-left: 20px; }
+.fd-local-points li::before { content: ""; position: absolute; left: 3px; top: 8px; width: 7px; height: 7px; border-radius: 50%; background: var(--fd-focus); }
+.fd-back { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 8px; border: 0; background: none; color: var(--fd-muted); font-size: 13.5px; font-weight: 600; cursor: pointer; border-radius: 8px; }
+.fd-back:hover:not(:disabled) { color: var(--fd-text); }
+.fd-back:disabled { opacity: 0.6; cursor: not-allowed; }
+.fd-local-option { width: 100%; display: flex; align-items: center; gap: 14px; padding: 12px 14px; border: 1px dashed var(--fd-field-border); border-radius: 12px; background: transparent; color: var(--fd-text); text-align: left; cursor: pointer; transition: border-color 0.15s, background 0.15s; }
+.fd-local-option svg { flex: none; color: var(--fd-focus); }
+.fd-local-option strong { display: block; font-size: 14px; font-weight: 650; }
+.fd-local-option small { display: block; margin-top: 1px; font-size: 12.5px; color: var(--fd-muted); }
+.fd-local-option:hover:not(:disabled) { background: #f5f0fc; border-color: var(--fd-mauve); }
+.fd-local-option:disabled { opacity: 0.6; cursor: not-allowed; }
+.fd-back:focus-visible, .fd-local-option:focus-visible { outline: 2px solid var(--fd-focus); outline-offset: 2px; }
 
 .fd-spin { animation: fd-spin 1s linear infinite; }
 @keyframes fd-spin { to { transform: rotate(360deg); } }

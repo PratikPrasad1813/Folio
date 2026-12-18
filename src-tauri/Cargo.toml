@@ -3,7 +3,7 @@
 # "app" in older builds, which made the installer, Task Manager and antivirus
 # tools show an unhelpful "app.exe". The installer hooks remove the old file.
 name = "folio"
-version = "3.0.0"
+version = "3.1.0"
 description = "Folio - a free, open-source workspace for projects, tasks, ideas and Folio AI (desktop app)"
 authors = ["Folio"]
 license = "Apache-2.0"
@@ -32,3 +32,11 @@ tauri-plugin-single-instance = "2"
 # Local-first storage: the SQLite workspace mirror (folio.db) used by the
 # desktop data layer and the background sync engine.
 tauri-plugin-sql = { version = "2", features = ["sqlite"] }
+# Folio AI for a local user: the request goes from this computer straight to the
+# AI provider. "unsafe-headers" lets Folio leave out the Origin header, which
+# Ollama would otherwise refuse. The allowed addresses are listed in
+# capabilities/default.json.
+tauri-plugin-http = { version = "2", features = ["unsafe-headers"] }
+# The local user's AI key lives in the operating system's password store.
+# "vendored" builds the Linux D-Bus library in, so nothing extra is needed to run.
+keyring = { version = "3", default-features = false, features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust", "vendored"] }

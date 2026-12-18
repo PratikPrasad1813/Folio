@@ -135,4 +135,6 @@
   ; clears both %APPDATA%\com.folio.workspace and
   ; %LOCALAPPDATA%\com.folio.workspace. Anything already synced to the
   ; person's Folio account stays in the cloud and returns after signing in.
+  ; Saved AI keys are kept in the Windows Credential Manager, which the
+  ; checkbox does not touch; "Delete my data" inside the app removes them.
 !macroend

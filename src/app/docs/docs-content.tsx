@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { DocsCodeBlock as CodeBlock } from "@/components/docs-code-block";
 import { DocsExperience } from "@/components/docs-experience";
+import { CLOUD_PROVIDER_COUNT, CLOUD_PROVIDER_NAMES, LOCAL_PROVIDER_NAMES } from "@/lib/folio-ai/provider-names";
+import { RELEASE_LABEL } from "@/lib/desktop-downloads";
 
 export const chapters = [
   {
@@ -64,6 +66,8 @@ export const chapters = [
       ["ambient-ai", "Context and trust boundaries"],
       ["prompt-design", "Planning prompts"],
       ["byok-api", "BYOK provider configuration and limits"],
+      ["ai-models", "Models, attachments and thinking levels"],
+      ["ai-local-user", "Folio local user (desktop)"],
       ["ai-keys", "How your API key is protected"],
       ["ai-planning", "How Folio AI plans your work"],
       ["ai-reliability", "When a reply is slow or fails"],
@@ -488,7 +492,7 @@ export async function destroySession() {
 const tauriConfig = `{
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Folio",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "identifier": "com.folio.workspace",
   "build": {
     "beforeBuildCommand": "npm run build:desktop",
@@ -1106,10 +1110,10 @@ connection revoked, clear access token, and ask the user to reconnect.`}/>
 
             {chapterId === "ai" && (
             <section id="ai" className="scroll-mt-24">
-              <ChapterTitle number="06" title="Folio AI & BYOK providers" lead="Folio AI streams responses from the user's own Anthropic, OpenAI, OpenRouter, or Google AI Studio key through an authenticated server route, holds no central provider credential, and applies consequential workspace edits only through validated, reviewable actions." />
+              <ChapterTitle number="06" title="Folio AI & BYOK providers" lead={`Folio AI streams responses from the user's own key, from any of ${CLOUD_PROVIDER_COUNT} AI providers, through an authenticated server route (or straight from the device for Folio local users), holds no central provider credential, and applies consequential workspace edits only through validated, reviewable actions.`} />
               <SectionTitle id="ambient-ai">Ambient context and privacy boundary</SectionTitle>
               <p className="leading-8">Useful context can include active project goals, unfinished tasks, due dates, recent activity, and upcoming calendar events. Assemble only the smallest relevant subset for the user’s request, with explicit limits on record count and character length. Remove unrelated personal fields and never include session cookies, OAuth credentials, or hidden system metadata. Context should carry stable IDs when proposing actions so the executor can resolve and validate targets rather than trusting model-generated names.</p>
-              <p className="mt-4 leading-8">Folio sends the current prompt and a bounded subset of relevant workspace context from the authenticated server route to the AI provider the user connected in AI Settings (Anthropic, OpenAI, OpenRouter, or Google AI Studio). Conversation history, task progress, and Folio usage accounting remain associated with the signed-in Folio account. The server holds no shared provider credential; each request carries the user&rsquo;s own key in authenticated headers. Tell users clearly that prompts are sent to their chosen provider, avoid putting secrets in prompts, and do not describe the inference as private or on-device.</p>
+              <p className="mt-4 leading-8">Folio sends the current prompt and a bounded subset of relevant workspace context from the authenticated server route to the AI provider the user connected in AI Settings ({CLOUD_PROVIDER_NAMES}). Conversation history, task progress, and Folio usage accounting remain associated with the signed-in Folio account. The server holds no shared provider credential; each request carries the user&rsquo;s own key in authenticated headers. Tell users clearly that prompts are sent to their chosen provider, avoid putting secrets in prompts, and do not describe the inference as private or on-device.</p>
               <p className="mt-4 leading-8">Action proposals should be structured, schema-validated, previewable, and idempotent where possible. Treat model output as untrusted text, not executable code. Every action must pass ordinary authorization and domain checks; the model never gets direct database access or permission to bypass confirmation.</p>
 
               <SectionTitle id="prompt-design">Task decomposition and estimation prompts</SectionTitle>
@@ -1154,7 +1158,7 @@ Output JSON only:
   "assumptions": ["..."] }`}/>
 
               <SectionTitle id="byok-api">BYOK provider configuration and limits</SectionTitle>
-              <p className="leading-8">Folio AI is bring-your-own-key: the server holds no central provider credential and there is no AI-key environment variable at all. Each user opens <strong>AI Settings</strong> in the Folio AI panel, picks a provider (Anthropic, OpenAI, OpenRouter, or Google AI Studio), and pastes their own API key. The key is saved on Folio’s server, encrypted (see <em>How your API key is protected</em> below), and is never kept in the browser. <strong>Test connection</strong> sends one tiny message and says in plain English whether the key, the model and the provider all work, and <strong>Refresh list</strong> asks the provider which models the key can use. Requests without a saved key fail with 400 <code>api_key_required</code> and the message “Please add your API key in AI Settings.” Never commit a real key or read one from a <code>NEXT_PUBLIC_</code> variable.</p>
+              <p className="leading-8">Folio AI is bring-your-own-key: the server holds no central provider credential and there is no AI-key environment variable at all. Each user opens <strong>AI Settings</strong> in the Folio AI panel, picks a provider ({CLOUD_PROVIDER_NAMES}), and pastes their own API key. The key is saved on Folio’s server, encrypted (see <em>How your API key is protected</em> below), and is never kept in the browser. <strong>Test connection</strong> sends one tiny message and says in plain English whether the key, the model and the provider all work, and <strong>Refresh list</strong> asks the provider which models the key can use. Requests without a saved key fail with 400 <code>api_key_required</code> and the message “Please add your API key in AI Settings.” Never commit a real key or read one from a <code>NEXT_PUBLIC_</code> variable.</p>
               <CodeBlock language="key endpoints (signed-in users only)" code={`GET    /api/ai/keys                 // { vaultReady, active, keys[] } - provider, model and last 4 characters only
 PUT    /api/ai/keys                 // { provider, apiKey?, model?, makeActive? } - saves (or just switches model / active provider)
 DELETE /api/ai/keys?provider=google // removes that provider's key
@@ -1164,6 +1168,16 @@ POST   /api/ai/keys/models          // { provider, apiKey? } -> { models: [{ id,
               <p className="mt-4 leading-8">Folio does not count or limit AI usage. Every request runs on the person’s own provider key, so rate limits and billing are between that person and their provider. Folio only keeps a single request a sensible size (see <code>src/lib/folio-ai/config.ts</code>): a prompt is capped at 8,000 characters, conversation context is bounded to the most recent 16 messages (24,000 characters), a request fits within a 32,000-token context window (40,000 total request tokens including up to 8,192 output tokens, falling back through a 4,096 / 2,048 token ladder if a model caps output lower), and <code>GET /api/ai/usage</code> is kept only so desktop apps older than V1.5 keep working; it always answers “nothing used, no limit” and stores nothing.</p>
               <p className="mt-4 leading-8">Prompts, bounded workspace context, and generated text are sent to the user’s chosen provider for inference. Conversation messages and task progress are stored by Folio for the signed-in user. Follow the provider’s current data-use terms; do not promise that third-party processing is private or on-device. Keep credentials and unrelated sensitive data out of prompts. Hosted inference does not depend on WebGPU, local model downloads, or a device-memory threshold, so the same interface can be used from mobile browsers.</p>
               <p className="mt-4 leading-8">Streaming responses are partial until the server closes the stream. Preserve incomplete output, never execute a partial action plan, and only invoke workspace actions after the complete response passes the existing action-plan validation and user confirmation flow. When a prompt or its context will not fit the configured budget, ask the user to start a new chat or split the request into smaller prompts. Automatic scrolling must pause as soon as the user scrolls away from the newest message.</p>
+
+              <SectionTitle id="ai-models">Models, attachments and thinking levels</SectionTitle>
+              <p className="leading-8">The model list is never typed into Folio by hand. When a key is saved, <strong>Refresh list</strong> asks the provider which models that key can use, so a model the provider adds appears and a model it retires drops off. Folio then reads what each model can do from a public, openly maintained directory (models.dev) and only offers what is true: the <strong>attach</strong> button appears only when the model accepts files (pictures, PDFs, sound or text), and the <strong>thinking</strong> control appears only when the model has thinking levels, showing the levels that model really has. If the directory cannot be reached, Folio still works from the provider&rsquo;s own list and simply hides the extras.</p>
+              <p className="mt-4 leading-8">Attached files travel with the request to the provider. Folio does not keep them: a copy stays on the device for follow-up questions, and only the file names are saved with the chat. At most 5 files can be attached to one message, and the total size stays under what hosted servers accept per request. Folio checks these limits before sending and explains them in plain words.</p>
+              <p className="mt-4 leading-8"><strong>Sarvam AI</strong> is the provider built in India. AI Settings suggests it, because it is low cost, billed in rupees and focused on Indian languages. Read its privacy terms before you use it, as with any provider.</p>
+
+              <SectionTitle id="ai-local-user">Folio local user (desktop)</SectionTitle>
+              <p className="leading-8">The first time the desktop app opens, a person can sign in with email, Google or GitHub to sync with the web, or choose <strong>Folio local user</strong>. A local user has no account: projects, tasks, ideas, the profile and AI chats live in the app&rsquo;s SQLite database on that computer only, and nothing is queued for sync. Internet is needed only for Folio AI, and the request goes <strong>straight from the computer to the AI provider</strong>: the key is read from the computer&rsquo;s password store (Windows Credential Manager, macOS Keychain or the Linux secret service, with a private file as the fallback when none exists), so no Folio server ever sees the key, the chat or the workspace. The same engine that serves signed-in users (reply streaming, action plans and their review step, search and the plain-English provider errors) runs on the device through a local API layer, so replies behave the same in both modes.</p>
+              <p className="mt-4 leading-8">Calendar and reminders need an account, so local users see a clear note instead. Signing in to an account later never moves work silently: the app asks whether to add the work on this computer to the account. <strong>Delete my data</strong> in Settings erases the local database, attached-file copies and saved keys.</p>
+              <p className="mt-4 leading-8">{LOCAL_PROVIDER_NAMES} are optional. If one is installed and running, a local user can pick it and no provider receives their prompts. If it is not installed, the app says so in plain words and points to the cloud providers, which Folio AI works fine with.</p>
 
               <SectionTitle id="ai-keys">How your API key is protected</SectionTitle>
               <p className="leading-8">Your key is the one secret in Folio AI that costs real money if it leaks, so it is treated like a password.</p>
@@ -1195,7 +1209,7 @@ POST   /api/ai/keys/models          // { provider, apiKey? } -> { models: [{ id,
                 <li><strong>Provider errors reach the screen.</strong> A rejected key, a rate limit or an empty reply is sent as a short message and the stream is closed normally, so the browser shows the message instead of a generic “network error”.</li>
               </ul>
               <p className="mt-4 leading-8"><strong>Retry task</strong> starts a new request for the same message. Earlier versions refused it with “This task has already started an AI request”; the earlier mark is now cleared when you retry.</p>
-              <p className="mt-4 leading-8"><strong>Every provider, not just Gemini.</strong> The checks above apply to Anthropic, OpenAI, OpenRouter and Google alike, and each provider’s failures are explained in plain English: a key the provider did not accept, no credit left, a used-up quota, a model that does not exist, a provider outage, or a dropped connection. Only the size settings depend on the model.</p>
+              <p className="mt-4 leading-8"><strong>Every provider, not just Gemini.</strong> The checks above apply to every provider alike, and each provider’s failures are explained in plain English: a key the provider did not accept, no credit left, a used-up quota, a model that does not exist, a provider outage, or a dropped connection. Only the size settings depend on the model.</p>
               <p className="mt-4 leading-8"><strong>Models that think first.</strong> Google’s Gemini 3 and 4 and OpenAI’s GPT-5 and o-series think before they answer, and the provider counts that thinking toward the length limit. For these Folio asks for a lighter thinking level (<code>{'reasoning_effort: "low"'}</code>) and a limit of 4,096 tokens, so the model does not spend everything it is allowed on thinking and write no reply. If a model refuses the thinking option, Folio asks again without it. Other models keep the 1,024-token limit.</p>
               <p className="mt-4 leading-8"><strong>Still stuck?</strong> Open AI Settings and press <strong>Test connection</strong>. It tests the key, the model and the provider on their own, away from the chat, and says which one is the problem. If you run your own Folio, each reply also leaves one line in the server log (<code>reply started</code>, <code>reply finished</code> with how long the first word took, or <code>reply failed</code> with the reason); it never contains your key.</p>
             </section>
@@ -1371,7 +1385,7 @@ npm start                   # serves on PORT (default 3000), listening on 0.0.0.
                 <li><strong>Numbering.</strong> Folio versions read <code>V&lt;major&gt;.&lt;minor&gt;</code>. Every release raises the minor number (V2.0, V2.1, V3.0 and so on) and a major release moves to the next whole number. A version number is never reused. Installers use the three-part form, so V3.0 ships as <code>3.0.0</code>.</li>
                 <li><strong>Where the version is written.</strong> <code>package.json</code>, <code>src-tauri/tauri.conf.json</code>, <code>src-tauri/Cargo.toml</code> and <code>src/lib/desktop-downloads.ts</code>. The installer file names on the Download page come from the last one. <code>npm run check:desktop</code> fails if they disagree.</li>
                 <li><strong>Changelog.</strong> Every release has an entry in <code>CHANGELOG.md</code> describing what was fixed, changed and added in plain language.</li>
-                <li><strong>Publishing the desktop app.</strong> Push a tag such as <code>v3.0.0</code>. The release workflow verifies the code, builds the Windows, macOS and Linux installers and attaches them, with checksums, to a GitHub release. The website deploys separately from the main branch.</li>
+                <li><strong>Publishing the desktop app.</strong> Push a tag such as <code>v3.1.0</code>. The release workflow verifies the code, builds the Windows, macOS and Linux installers and attaches them, with checksums, to a GitHub release. The website deploys separately from the main branch.</li>
               </ul>
 
               <SectionTitle id="dev-checks">Local development &amp; checks</SectionTitle>
@@ -1415,7 +1429,7 @@ npm run screenshots
               </ul>
 
               <SectionTitle id="legal">Legal, terms &amp; privacy</SectionTitle>
-              <p className="leading-8">Folio V3.0 publishes complete, source-grounded legal documentation covering the hosted web service, APIs, Demo Workspace, and compiled Desktop installers:</p>
+              <p className="leading-8">Folio V{RELEASE_LABEL} publishes complete, source-grounded legal documentation covering the hosted web service, APIs, Demo Workspace, and compiled Desktop installers:</p>
               <ul className="mt-3 list-disc space-y-2 pl-6 leading-8">
                 <li><strong><Link href="/terms" className="text-violet-300 underline underline-offset-4">Terms of Service &amp; EULA</Link> (<code>/terms</code>).</strong> Covers eligibility, open-source vs. hosted service separation, session &amp; demo workspace rules, desktop SQLite &amp; Last-Write-Wins sync conflict exceptions, unsigned binary warnings, BYOK AI billing &amp; non-reliance, Google Calendar unverified-app &amp; write exceptions, best-effort reminder non-guarantees, Acceptable Use, warranty disclaimers, liability caps, indemnification, and governing law.</li>
                 <li><strong><Link href="/privacy" className="text-violet-300 underline underline-offset-4">Privacy Policy</Link> (<code>/privacy</code>).</strong> Documents every collected field, legal bases, BYOK AI &amp; Google Calendar (Limited Use) transfers, cookie &amp; local SQLite storage paths, concrete token/demo/rate-limit retention tables, client-side JSON export (<strong>Settings → Export workspace</strong>), atomic account deletion (<code>DELETE /api/account</code>), and infrastructure backup exceptions.</li>

@@ -18,6 +18,9 @@
  *   - The desktop's Bearer token is attached automatically, so cloud routes
  *     that accept it authenticate without any component changes.
  *   - Absolute URLs, fonts, and other static assets pass through untouched.
+ *   - For a "Folio local user" (no account) the app's own /api requests are
+ *     answered on this computer instead (see local-api/router.ts), and nothing
+ *     is sent to Folio's server.
  *   - On the web runtime this module does nothing at all.
  *
  * Token plumbing lives in auth-store (`setDesktopFetchAuthToken`) so the
@@ -25,7 +28,9 @@
  * refactor.
  */
 
-import { desktopApiUrl } from "@/lib/desktop/api-base";
+import { desktopApiBase, desktopApiUrl } from "@/lib/desktop/api-base";
+import { isLocalApiPath } from "@/lib/desktop/local-api/paths";
+import { isLocalMode, LOCAL_SESSION_TOKEN } from "@/lib/desktop/local-mode";
 import { isDesktopRuntime } from "@/lib/desktop/runtime";
 
 let authToken: string | null = null;
@@ -36,6 +41,39 @@ export function setDesktopFetchAuthToken(token: string | null): void {
 }
 
 const BRIDGE_FLAG = "__folioFetchBridgeInstalled";
+/** Only a stand-in so a request can be built; it is never sent anywhere. */
+const LOCAL_ORIGIN = "http://folio.local";
+
+/** The path (with its query) of a request meant for Folio's own API, or null for anything else. */
+function appApiPath(rawUrl: string): string | null {
+  if (!/^[a-z][a-z0-9+.-]*:|^\/\//i.test(rawUrl)) return rawUrl.startsWith("/api/") ? rawUrl : null;
+  try {
+    const url = new URL(rawUrl);
+    const base = desktopApiBase();
+    const mine = url.origin === window.location.origin || (base !== "" && url.origin === base);
+    return mine && url.pathname.startsWith("/api/") ? `${url.pathname}${url.search}` : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Answers an /api request on this computer. The AI code is loaded only now, the first time it is needed. */
+async function answerOnThisComputer(path: string, input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const source = typeof input === "object" && !(input instanceof URL) ? input : null;
+  const method = (init?.method ?? source?.method ?? "GET").toUpperCase();
+  const headers = new Headers(init?.headers ?? source?.headers);
+  const signal = init?.signal ?? source?.signal ?? undefined;
+  let body: BodyInit | null | undefined = init?.body;
+  if (body === undefined && source && method !== "GET" && method !== "HEAD") body = await source.clone().text();
+  const request = new Request(`${LOCAL_ORIGIN}${path}`, {
+    method,
+    headers,
+    signal,
+    ...(method === "GET" || method === "HEAD" || body === undefined || body === null ? {} : { body }),
+  });
+  const { handleLocalApi } = await import("@/lib/desktop/local-api/router");
+  return handleLocalApi(request);
+}
 
 export function installDesktopFetchBridge(): void {
   if (typeof window === "undefined" || !isDesktopRuntime()) return;
@@ -46,6 +84,13 @@ export function installDesktopFetchBridge(): void {
   const originalFetch = window.fetch.bind(window);
 
   window.fetch = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    // A local user's /api requests never leave this computer.
+    if (isLocalMode()) {
+      const rawLocal = typeof input === "string" || input instanceof URL ? String(input) : input.url;
+      const path = appApiPath(rawLocal);
+      if (path && isLocalApiPath(path.split(/[?#]/)[0])) return answerOnThisComputer(path, input, init);
+    }
+
     // Only RELATIVE /api paths are redirected. Anything absolute (the sync
     // engine, OAuth endpoints, avatars) or a plain asset (fonts, icons) is
     // forwarded untouched.
@@ -60,7 +105,8 @@ export function installDesktopFetchBridge(): void {
     const headers = new Headers(
       init?.headers ?? (typeof input === "object" && !(input instanceof URL) ? input.headers : undefined),
     );
-    if (authToken) headers.set("Authorization", `Bearer ${authToken}`);
+    // The stand-in token of a local user is never sent to a server.
+    if (authToken && authToken !== LOCAL_SESSION_TOKEN) headers.set("Authorization", `Bearer ${authToken}`);
 
     if (typeof input === "object" && !(input instanceof URL)) {
       // Preserve method/body/flags of a Request input, retarget its URL.

@@ -1,9 +1,9 @@
 import { desktopCorsPreflight, withDesktopCors } from "@/lib/sync-auth";
 import { aiError, aiJson, parseSmallJson, requireAIUser } from "@/lib/folio-ai/http";
 import { AIRequestError } from "@/lib/folio-ai/errors";
-import { BYOK_PROVIDERS, isBYOKProviderId } from "@/lib/folio-ai/provider-catalog";
+import { BYOK_PROVIDERS } from "@/lib/folio-ai/provider-catalog";
 import { apiKeyProblem, cleanApiKey, cleanModelId } from "@/lib/folio-ai/key-rules";
-import { allowKeyAction, loadAIKey } from "@/lib/folio-ai/key-store";
+import { allowKeyAction, cloudProvider, loadAIKey } from "@/lib/folio-ai/key-store";
 import { testConnection } from "@/lib/folio-ai/provider-check";
 
 export const dynamic = "force-dynamic";
@@ -22,8 +22,7 @@ async function handlePOST(request: Request) {
       throw new AIRequestError("That is a lot of tests in a short time. Wait a minute and try again.", 429, "too_many_requests");
     }
     const body = await parseSmallJson(request, 4_096);
-    if (!isBYOKProviderId(body.provider)) throw new AIRequestError("Choose a provider first.", 400, "invalid_provider");
-    const provider = body.provider;
+    const provider = cloudProvider(body.provider, "Choose a provider first.");
     const model = cleanModelId(body.model, BYOK_PROVIDERS[provider].defaultModel);
 
     let apiKey: string;

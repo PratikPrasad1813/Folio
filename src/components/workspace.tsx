@@ -23,12 +23,14 @@ import { OverviewPanel } from "@/components/dashboard";
 import { ViewErrorBoundary } from "@/components/view-error-boundary";
 import { GlobalSearch } from "@/components/global-search";
 import { FolioAIPanel } from "@/components/folio-ai-panel";
+import { forgetAllFiles } from "@/lib/folio-ai/attachment-store";
 import { GoogleConnectNotice } from "@/components/integrations/google-connect-notice";
 import { NotificationCenter } from "@/components/notification-center";
 import { SyncIndicator } from "@/components/desktop/sync-indicator";
 import { disposeSyncEngine } from "@/lib/desktop/sync-engine";
 import { isDesktopRuntime } from "@/lib/desktop/runtime";
 import { desktopSignOut } from "@/lib/desktop/auth-store";
+import { isLocalMode } from "@/lib/desktop/local-mode";
 
 const NAV_ITEMS = [
   { view: "overview" as View, label: "Overview", icon: LayoutDashboard },
@@ -40,7 +42,7 @@ const NAV_ITEMS = [
 ];
 const VIEW_NAMES: Record<View, string> = { overview: "Overview", projects: "Projects", tasks: "My tasks", ideas: "Idea board", calendar: "Calendar", ai: "Folio AI", settings: "Settings" };
 const VIEW_SUBTITLES: Record<View, string> = { overview: "Let’s make a little progress on what matters.", projects: "A place for everything you’re working toward.", tasks: "Small steps. Meaningful progress. You’ve got this.", ideas: "Good things start with a little spark.", calendar: "A clearer picture of what’s coming your way.", ai: "A thoughtful assistant, powered by your own AI key.", settings: "Your space, your pace. Make it feel like you." };
-const PROVIDER_LABELS: Record<string, string> = { email: "Email account", google: "Google account", github: "GitHub account", demo: "Demo workspace", neon: "Folio account" };
+const PROVIDER_LABELS: Record<string, string> = { email: "Email account", google: "Google account", github: "GitHub account", demo: "Demo workspace", neon: "Folio account", local: "Local user · this computer" };
 interface Confirmation { kind: Resource; item: Item; action: "delete" | "convert" }
 
 export default function Workspace({ children }: { children?: ReactNode }) {
@@ -57,6 +59,8 @@ export default function Workspace({ children }: { children?: ReactNode }) {
   // hydration render stay identical — no mismatch.
   const [desktopProjectId, setDesktopProjectId] = useState<string | null>(null);
   const routeProjectId = isDesktopRuntime() ? desktopProjectId : urlProjectId;
+  // A "Folio local user" (desktop app, no account): everything is kept on this computer.
+  const onThisComputer = isDesktopRuntime() && isLocalMode();
   const [toast, setToast] = useState<{ message: string; tone: "success" | "error"; key: number } | null>(null);
   const notify = useCallback((message: string, tone: "success" | "error" = "success") => setToast({ message, tone, key: Date.now() }), []);
   const { data, error, pending, reload, mutate, bulkTasks, convert, saveSettings, loadSearchItem } = useWorkspace(notify);
@@ -161,13 +165,17 @@ export default function Workspace({ children }: { children?: ReactNode }) {
         // the token (best-effort), clears local_auth, wipes the mirror and
         // stops the engine. The session gate then shows the sign-in screen —
         // never a navigation to /login (that page is web-only).
+        const wasLocal = isLocalMode();
         await desktopSignOut();
         disposeSyncEngine();
+        // A local user's work (and the files attached in their chats) stays on this computer.
+        if (!wasLocal) await forgetAllFiles();
         delete document.documentElement.dataset.folioAccount;
         return;
       }
       const response = await fetch("/api/auth", { method: "DELETE" });
       if (!response.ok) throw new Error("Couldn’t sign out. Please try again.");
+      await forgetAllFiles();
       delete document.documentElement.dataset.folioAccount;
       window.location.assign("/login");
     } catch (error) { notify(error instanceof Error ? error.message : "Couldn’t sign out.", "error"); }
@@ -191,19 +199,6 @@ export default function Workspace({ children }: { children?: ReactNode }) {
   const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
   const pageTitle = view === "overview" ? `${greeting}, ${firstName}` : VIEW_NAMES[view];
 
-  if (view === "ai") {
-    return (
-      <div className="folio-ai-fullscreen">
-        <FolioAIPanel
-          userName={data?.user.name ?? ""}
-          key={data?.user.id ?? "guest"}
-          isFullscreen
-          onBackToFolio={() => navigate("overview")}
-        />
-      </div>
-    );
-  }
-
   return <div className="app-shell">
     {mobileOpen && <button className="mobile-scrim" aria-label="Close navigation" onClick={() => setMobileOpen(false)}/>}
     <aside className={`sidebar ${mobileOpen ? "mobile-open" : ""}`}>
@@ -213,15 +208,15 @@ export default function Workspace({ children }: { children?: ReactNode }) {
       <nav className="main-nav" aria-label="Main navigation">{NAV_ITEMS.map(item => <Link href={`/${item.view}`} key={item.view} className={`nav-item ${view === item.view ? "active" : ""}`} aria-current={view === item.view ? "page" : undefined} onClick={() => { setMobileOpen(false); setPopover(null); }}><item.icon size={18} strokeWidth={1.65}/><span>{item.label}</span>{item.view === "projects" && !!data?.projects.length && <span className="nav-count">{data.projects.length}</span>}{item.view === "tasks" && taskCount > 0 && <span className="nav-count">{taskCount}</span>}{item.view === "ideas" && !!data?.ideas.length && <span className="nav-new-dot"/>}</Link>)}</nav>
       <div className="sidebar-divider"/>
       <div className="nav-group-label favorites-label">FAVORITES<button className="icon-button" aria-label="Create a favorite project" onClick={() => openEditor({ kind: "projects", defaults: { favorite: true } })}><Plus size={15}/></button></div><div className="favorites-list">{data?.projects.filter(project => project.favorite && !project.archived).slice(0, 6).map(project => <button key={project.id} className={routeProjectId === project.id ? "active" : ""} aria-current={routeProjectId === project.id ? "page" : undefined} onClick={() => openProject(project.id)}><span className={`favorite-dot dot-${project.color}`}/><span>{project.name}</span></button>)}{data && !data.projects.some(project => project.favorite && !project.archived) && <p className="favorites-empty">Star a project to keep it close.</p>}{!data && <><div className="skeleton favorite-skeleton"/><div className="skeleton favorite-skeleton"/></>}</div>
-      <div className="sidebar-bottom"><Link href="/settings" className={`nav-item ${view === "settings" ? "active" : ""}`} onClick={() => setMobileOpen(false)}><Settings size={18} strokeWidth={1.6}/><span>Settings</span></Link><button className="nav-item help-nav" onClick={() => { setHelpOpen(true); setMobileOpen(false); }}><CircleHelp size={18} strokeWidth={1.6}/><span>Help & shortcuts</span><ArrowUpRight size={14}/></button><div className="sidebar-note"><span className="note-sparkle">✳</span><strong>A little space. Big possibilities.</strong><p>Capture an idea while it’s fresh. Give it a home, then give it a plan.</p><button onClick={() => openEditor({ kind: "ideas" })}>Capture an idea<ArrowUpRight size={15}/></button></div><div className="sidebar-profile-wrap"><button className="sidebar-profile" onClick={() => setPopover(popover === "profile" ? null : "profile")} aria-expanded={popover === "profile"}><Avatar name={data?.user.name || "You"}/><span><strong>{data?.user.name || "Your workspace"}</strong><small>{PROVIDER_LABELS[data?.user.provider || "email"] || "Personal account"}</small></span><ChevronsUpDown size={14}/></button>{popover === "profile" && <><button className="menu-dismiss" aria-label="Close account menu" onClick={() => setPopover(null)}/><div className="dropdown-menu profile-dropdown"><div className="menu-caption">{data?.user.email || "DEMO MODE"}</div><button onClick={() => navigate("settings")}><UserRound size={15}/>Account settings</button><button onClick={() => signOut()}><LogOut size={15}/>Sign out</button></div></>}</div></div>
+      <div className="sidebar-bottom"><Link href="/settings" className={`nav-item ${view === "settings" ? "active" : ""}`} onClick={() => setMobileOpen(false)}><Settings size={18} strokeWidth={1.6}/><span>Settings</span></Link><button className="nav-item help-nav" onClick={() => { setHelpOpen(true); setMobileOpen(false); }}><CircleHelp size={18} strokeWidth={1.6}/><span>Help & shortcuts</span><ArrowUpRight size={14}/></button><div className="sidebar-note"><span className="note-sparkle">✳</span><strong>A little space. Big possibilities.</strong><p>Capture an idea while it’s fresh. Give it a home, then give it a plan.</p><button onClick={() => openEditor({ kind: "ideas" })}>Capture an idea<ArrowUpRight size={15}/></button></div><div className="sidebar-profile-wrap"><button className="sidebar-profile" onClick={() => setPopover(popover === "profile" ? null : "profile")} aria-expanded={popover === "profile"}><Avatar name={data?.user.name || "You"}/><span><strong>{data?.user.name || "Your workspace"}</strong><small>{PROVIDER_LABELS[data?.user.provider || "email"] || "Personal account"}</small></span><ChevronsUpDown size={14}/></button>{popover === "profile" && <><button className="menu-dismiss" aria-label="Close account menu" onClick={() => setPopover(null)}/><div className="dropdown-menu profile-dropdown"><div className="menu-caption">{data?.user.email || (onThisComputer ? "ON THIS COMPUTER ONLY" : "DEMO MODE")}</div><button onClick={() => navigate("settings")}><UserRound size={15}/>{onThisComputer ? "Settings" : "Account settings"}</button><button onClick={() => signOut()}><LogOut size={15}/>{onThisComputer ? "Sign in to an account" : "Sign out"}</button></div></>}</div></div>
     </aside>
-    <div className="main-shell">
+    <div className={`main-shell${view === "ai" ? " is-ai" : ""}`}>
       <header className="topbar"><div className="topbar-left"><button className="icon-button mobile-menu-button" aria-label="Open navigation" onClick={() => setMobileOpen(true)}><Menu size={21}/></button><PanelLeft size={17} className="breadcrumb-icon"/><div className="breadcrumbs"><button onClick={() => navigate("overview")}>My workspace</button><ChevronRight size={13}/>{routeProjectId ? <><button onClick={() => navigate("projects")}>Projects</button><ChevronRight size={13}/><span>{routeProject?.name ?? "Project"}</span></> : <span>{VIEW_NAMES[view]}</span>}</div></div><div className="topbar-right"><button className="global-search" aria-label="Search workspace" aria-keyshortcuts="Control+k Meta+k" onClick={() => { setPopover(null); setSearchOpen(true); }}><Search size={16}/><span>Search anything…</span><kbd>⌘ K</kbd></button><button className="icon-button top-help" aria-label="Help and keyboard shortcuts" onClick={() => setHelpOpen(true)}><CircleHelp size={18}/></button><ThemeToggle/><SyncIndicator/><NotificationCenter controller={notifications} isOpen={popover === "notifications"} onToggle={() => setPopover(popover === "notifications" ? null : "notifications")} onClose={() => setPopover(null)} onNavigateEntity={handleNotificationNavigate} onOpenPreferences={openNotificationPreferences}/><span className="topbar-divider"/><button className="top-avatar plain-button" aria-label="Open account settings" onClick={() => navigate("settings")}><Avatar name={data?.user.name || "You"}/></button></div></header>
       <main className={`main-content view-${view}`}>
-        {view !== "overview" && view !== "projects" && view !== "tasks" && <div className="page-heading"><div><h1>{pageTitle}</h1><p>{VIEW_SUBTITLES[view]}</p></div><div className="page-heading-actions">{view !== "settings" && <button className="button primary new-resource-button" disabled={!data} onClick={() => openEditor({ kind: view === "ideas" ? "ideas" : view === "calendar" ? "tasks" : "projects", defaults: view === "calendar" ? { dueDate: dateKey() } : undefined })}><Plus size={16}/>{view === "ideas" ? "Capture an idea" : view === "calendar" ? "New task" : "New project"}</button>}</div></div>}
-        {!data ? (error && error !== WORKSPACE_SYNCING_MESSAGE) ? view === "projects" ? <ProjectsError message={error} onRetry={() => { void reload().catch(() => {}); }}/> : view === "tasks" ? <TasksError message={error} onRetry={() => { void reload().catch(() => {}); }}/> : <div className="panel error-panel"><EmptyState title="Let’s try that again" description={error} action="Reload workspace" onAction={() => { void reload().catch(() => {}); }}/></div> : view === "projects" ? <ProjectsSkeleton/> : view === "tasks" ? <TasksSkeleton/> : <DashboardSkeleton/> : actions && <ViewErrorBoundary resetKey={`${view}:${routeProjectId ?? ""}`}><>{view === "overview" && <OverviewPanel actions={actions} onReload={() => { void reload().catch(() => {}); }}/ >} {view === "projects" && (routeProjectId ? (routeProject ? <ProjectWorkspace key={routeProject.id} project={routeProject} actions={actions} onBack={() => navigate("projects")}/> : <ProjectNotFound onBack={() => navigate("projects")}/>) : <ProjectsPanel actions={actions}/>)} {view === "tasks" && <TasksPanel actions={actions}/>} {view === "ideas" && <IdeasPanel actions={actions}/>} {view === "calendar" && <CalendarPanel actions={actions} focusEvent={calendarFocus} onFocusHandled={(found) => { setCalendarFocus(null); if (!found) notify("That calendar event is no longer available.", "error"); }}/>} {view === "settings" && <SettingsPanel key={data.user.id} data={data} onSave={saveSettings} onSignOut={() => { void signOut(); }} notifications={notifications} notify={notify} focusSectionNonce={settingsFocusNonce}/>}</></ViewErrorBoundary>}
+        {view !== "overview" && view !== "projects" && view !== "tasks" && view !== "ai" && <div className="page-heading"><div><h1>{pageTitle}</h1><p>{VIEW_SUBTITLES[view]}</p></div><div className="page-heading-actions">{view !== "settings" && <button className="button primary new-resource-button" disabled={!data} onClick={() => openEditor({ kind: view === "ideas" ? "ideas" : view === "calendar" ? "tasks" : "projects", defaults: view === "calendar" ? { dueDate: dateKey() } : undefined })}><Plus size={16}/>{view === "ideas" ? "Capture an idea" : view === "calendar" ? "New task" : "New project"}</button>}</div></div>}
+        {view === "ai" ? (data || (error && error !== WORKSPACE_SYNCING_MESSAGE) ? <ViewErrorBoundary resetKey="ai"><FolioAIPanel key={data?.user.id ?? "guest"} userName={data?.user.name ?? ""}/></ViewErrorBoundary> : <div className="folio-ai-page fa2 is-loading" role="status"><Spinner/><span className="sr-only">Opening Folio AI…</span></div>) : !data ? (error && error !== WORKSPACE_SYNCING_MESSAGE) ? view === "projects" ? <ProjectsError message={error} onRetry={() => { void reload().catch(() => {}); }}/> : view === "tasks" ? <TasksError message={error} onRetry={() => { void reload().catch(() => {}); }}/> : <div className="panel error-panel"><EmptyState title="Let’s try that again" description={error} action="Reload workspace" onAction={() => { void reload().catch(() => {}); }}/></div> : view === "projects" ? <ProjectsSkeleton/> : view === "tasks" ? <TasksSkeleton/> : <DashboardSkeleton/> : actions && <ViewErrorBoundary resetKey={`${view}:${routeProjectId ?? ""}`}><>{view === "overview" && <OverviewPanel actions={actions} onReload={() => { void reload().catch(() => {}); }}/ >} {view === "projects" && (routeProjectId ? (routeProject ? <ProjectWorkspace key={routeProject.id} project={routeProject} actions={actions} onBack={() => navigate("projects")}/> : <ProjectNotFound onBack={() => navigate("projects")}/>) : <ProjectsPanel actions={actions}/>)} {view === "tasks" && <TasksPanel actions={actions}/>} {view === "ideas" && <IdeasPanel actions={actions}/>} {view === "calendar" && <CalendarPanel actions={actions} focusEvent={calendarFocus} onFocusHandled={(found) => { setCalendarFocus(null); if (!found) notify("That calendar event is no longer available.", "error"); }}/>} {view === "settings" && <SettingsPanel key={data.user.id} data={data} onSave={saveSettings} onSignOut={() => { void signOut(); }} notifications={notifications} notify={notify} focusSectionNonce={settingsFocusNonce}/>}</></ViewErrorBoundary>}
         {children}
-        <footer className="workspace-footer"><span><span className="footer-spark">✳</span>A little more organized. A little more you.</span><span className="save-status">{pending.size > 0 ? <><Spinner size={12}/>Saving your progress…</> : data ? <><span className="tiny-dot"/>All changes saved</> : <><Spinner size={12}/>Getting things ready…</>}</span></footer>
+        {view !== "ai" && <footer className="workspace-footer"><span><span className="footer-spark">✳</span>A little more organized. A little more you.</span><span className="save-status">{pending.size > 0 ? <><Spinner size={12}/>Saving your progress…</> : data ? <><span className="tiny-dot"/>All changes saved</> : <><Spinner size={12}/>Getting things ready…</>}</span></footer>}
       </main>
     </div>
     {editor && data && (editor.kind === "projects" ? <ProjectEditor key={`projects-${editor.item?.id || "new"}`} editor={editor} projects={data.projects} onClose={() => setEditor(null)} onSave={saveFromEditor} onDelete={deleteItem}/> : editor.kind === "tasks" ? (editor.item ? (data.tasks.some(task => task.id === editor.item?.id) ? <TaskDetails key={`task-${editor.item.id}`} task={data.tasks.find(task => task.id === editor.item?.id)!} actions={actions!} notifications={notifications} notify={notify} onClose={() => setEditor(null)}/> : null) : <TaskEditor key={`task-new-${JSON.stringify(editor.defaults ?? {})}`} editor={editor} data={data} notifications={notifications} onClose={() => setEditor(null)} onCreate={async values => { await mutate("tasks", "POST", values); }}/>) : editor.kind === "milestones" ? <MilestoneEditor key={`milestones-${editor.item?.id || "new"}`} editor={editor} projects={data.projects} onClose={() => setEditor(null)} onSave={saveFromEditor} onDelete={deleteItem}/> : <ResourceEditor key={`${editor.kind}-${editor.item?.id || "new"}`} editor={editor} projects={data.projects} milestones={data.milestones} onClose={() => setEditor(null)} onSave={saveFromEditor} onDelete={deleteItem}/>)}

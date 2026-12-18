@@ -57,7 +57,19 @@ try {
   const privacy = pageA.locator(".fa-chat-foot");
   await privacy.waitFor();
   ok((await privacy.innerText()).includes("AI provider"), "AI provider processing and account history are explained");
-  ok((await pageA.locator(".fa-phase-note").innerText()).includes("wait for your review"), "Preview explains that Folio changes require review");
+  ok((await pageA.locator(".fa2-hero").innerText()).includes("until you say yes"), "Welcome screen explains that Folio changes require review");
+  // Folio AI is a page of the workspace: the sidebar stays, and there is nothing to "go back" from.
+  ok(await pageA.locator(".sidebar").first().isVisible(), "Folio sidebar stays visible on the AI page");
+  ok(await pageA.getByRole("button", { name: /back to folio/i }).count() === 0, "AI page has no back-to-Folio button");
+  // A dialog opened from the AI page must cover the top bar, not slide underneath it.
+  await pageA.locator(".fa2-dock").getByRole("button", { name: "AI settings" }).click();
+  const settingsTitle = pageA.locator(".fa-settings-modal h2").first();
+  await settingsTitle.waitFor();
+  await pageA.waitForTimeout(400);
+  ok(await settingsTitle.evaluate(heading => { const box = heading.getBoundingClientRect(); return heading.contains(document.elementFromPoint(box.left + 4, box.top + box.height / 2)); }), "AI settings dialog is not hidden under the top bar");
+  ok(await pageA.locator(".topbar").evaluate(bar => { const box = bar.getBoundingClientRect(); return !bar.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)); }), "Dialog backdrop covers the top bar");
+  await pageA.keyboard.press("Escape");
+  await pageA.locator(".fa-settings-modal").waitFor({ state: "detached" });
   ok((await pageA.locator(".fa-model-state").innerText()).includes("Folio AI"), "Hosted assistant identity is displayed");
   ok(await pageA.locator(".fa-compatibility,.fa-model-stats,.fa-recommend").count() === 0, "AI page has no local-model compatibility or download UI");
   // Folio AI has no usage limits or usage panel: people bring their own key.
@@ -78,7 +90,7 @@ try {
   const pageBounds = await pageA.locator(".folio-ai-page").boundingBox();
   ok(pageBounds.x >= 0 && pageBounds.x + pageBounds.width <= 390, "AI interface stays within mobile viewport");
   await pageA.screenshot({ path: "artifacts/folio-ai-mobile.png", fullPage: true });
-  console.log(`PASS: ${checks} Folio AI browser checks. The model was deliberately not downloaded in this browser test.`);
+  console.log(`PASS: ${checks} Folio AI browser checks. No AI provider was called.`);
 } finally {
   if (browser) await browser.close();
   for (const id of ids) await db.execute(sql`delete from folio_users where id = ${id}`);

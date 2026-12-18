@@ -1,0 +1,4 @@
+Logo files from @lobehub/icons-static-svg (https://github.com/lobehub/lobe-icons), MIT licence,
+copyright (c) LobeHub. sarvam.svg comes from models.dev (https://github.com/anomalyco/models.dev),
+MIT licence. Each logo and name is a trademark of its owner; their use here only
+says which services Folio can connect to, and does not mean they endorse Folio.

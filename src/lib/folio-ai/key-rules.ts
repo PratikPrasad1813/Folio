@@ -3,18 +3,16 @@
  * server or browser dependencies, so the settings screen and the server check
  * a key in exactly the same way (and the checks can be unit-tested).
  */
-import type { BYOKProviderId } from "@/lib/folio-ai/provider-catalog";
+import { BYOK_PROVIDERS, BYOK_PROVIDER_IDS, isLocalProviderId, type BYOKProviderId } from "@/lib/folio-ai/provider-catalog";
 
-export const PROVIDER_NAMES: Record<BYOKProviderId, string> = {
-  anthropic: "Anthropic",
-  openai: "OpenAI",
-  openrouter: "OpenRouter",
-  google: "Google AI Studio",
-};
+/** How each provider is named in messages. */
+export const PROVIDER_NAMES = Object.fromEntries(
+  BYOK_PROVIDER_IDS.map(id => [id, BYOK_PROVIDERS[id].shortLabel]),
+) as Record<BYOKProviderId, string>;
 
-/** "a Google AI Studio key", "an OpenAI key". */
+/** "a Google AI Studio key", "an OpenAI key", "an xAI key". */
 export function withArticle(name: string): string {
-  return `${/^[AEIOU]/i.test(name) ? "an" : "a"} ${name}`;
+  return `${/^(?:[AEIOU]|xAI)/i.test(name) ? "an" : "a"} ${name}`;
 }
 
 export const MIN_API_KEY_LENGTH = 8;
@@ -33,11 +31,15 @@ export function detectKeyProvider(key: string): BYOKProviderId | null {
   if (/^sk-ant-/i.test(key)) return "anthropic";
   if (/^sk-or-/i.test(key)) return "openrouter";
   if (/^AIza/.test(key)) return "google";
+  if (/^gsk_/.test(key)) return "groq";
+  if (/^xai-/.test(key)) return "xai";
   return null;
 }
 
 /** A plain-English problem with the key, or null when it looks fine. */
 export function apiKeyProblem(provider: BYOKProviderId, rawKey: string): string | null {
+  // Ollama and LM Studio run on the person's own computer and have no keys.
+  if (isLocalProviderId(provider)) return null;
   const key = cleanApiKey(rawKey);
   if (key.length < MIN_API_KEY_LENGTH) return "Enter the API key for your chosen provider.";
   if (key.length > MAX_API_KEY_LENGTH) return "That key is too long to be an API key. Copy just the key from your provider.";

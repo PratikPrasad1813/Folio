@@ -113,6 +113,13 @@
       "when": 1794400000000,
       "tag": "0015_sync_server_cursor",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1794500000000,
+      "tag": "0016_byok_more_providers",
+      "breakpoints": true
     }
   ]
 }

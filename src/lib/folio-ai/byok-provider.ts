@@ -17,18 +17,26 @@ import type { AIProgress } from "@/lib/folio-ai/types";
 import {
   BYOK_PROVIDERS,
   BYOK_PROVIDER_IDS,
+  CLOUD_PROVIDER_IDS,
   isBYOKProviderId,
   type BYOKProviderId,
   type BYOKProviderMeta,
 } from "@/lib/folio-ai/provider-catalog";
+import { isLocalMode } from "@/lib/desktop/local-mode";
+import type { ModelInfo, ThinkingRequest } from "@/lib/folio-ai/model-info";
 
 export { isBYOKProviderId };
 
-/** What the settings screen lists: the shared catalog, with the short names for the provider buttons. */
-export const BYOK_PROVIDER_OPTIONS: (BYOKProviderMeta & { label: string })[] = BYOK_PROVIDER_IDS.map(id => ({
-  ...BYOK_PROVIDERS[id],
-  label: BYOK_PROVIDERS[id].shortLabel,
-}));
+/** Told to the chat when something that was asked for had to be left out. */
+export const AI_NOTICE_EVENT = "folio:ai-notice";
+
+/**
+ * What the settings screen lists. Ollama and LM Studio run on the person's own
+ * computer, so only a local user of the desktop app can choose them.
+ */
+export function providerOptions(): BYOKProviderMeta[] {
+  return (isLocalMode() ? BYOK_PROVIDER_IDS : CLOUD_PROVIDER_IDS).map(id => BYOK_PROVIDERS[id]);
+}
 
 /* ------------------------------------------------------------------ */
 /* Talking to Folio's key endpoints                                     */
@@ -45,15 +53,13 @@ export interface SavedAIKey {
 export interface AIKeyStatus {
   vaultReady: boolean;
   vaultMessage: string | null;
-  active: { provider: BYOKProviderId; model: string; last4: string } | null;
+  active: { provider: BYOKProviderId; model: string; last4: string; info?: ModelInfo } | null;
   keys: SavedAIKey[];
 }
 
 export type AIConnectionTest =
   | { ok: true; latencyMs: number; model: string; reply: string }
   | { ok: false; code: string; message: string };
-
-export interface ModelChoice { id: string; label: string }
 
 export class AIKeyRequestError extends Error {
   constructor(message: string, readonly status: number, readonly code: string) {
@@ -97,11 +103,13 @@ export async function fetchAIKeyStatus(): Promise<AIKeyStatus> {
 
 export async function saveAIKey(input: { provider: BYOKProviderId; apiKey?: string; model?: string; makeActive?: boolean }): Promise<AIKeyStatus> {
   cachedStatus = await keyRequest<AIKeyStatus>("/api/ai/keys", { method: "PUT", body: JSON.stringify(input) });
+  if (input.apiKey !== undefined) forgetModelLists();
   return cachedStatus;
 }
 
 export async function removeAIKey(provider: BYOKProviderId): Promise<AIKeyStatus> {
   cachedStatus = await keyRequest<AIKeyStatus>(`/api/ai/keys?provider=${encodeURIComponent(provider)}`, { method: "DELETE" });
+  forgetModelLists();
   return cachedStatus;
 }
 
@@ -110,10 +118,25 @@ export function testAIKey(input: { provider: BYOKProviderId; model?: string; api
   return keyRequest<AIConnectionTest>("/api/ai/keys/test", { method: "POST", body: JSON.stringify(input) });
 }
 
-/** The models the provider offers for the pasted key, or for the saved key when `apiKey` is left out. */
-export async function listAIModels(input: { provider: BYOKProviderId; apiKey?: string }): Promise<ModelChoice[]> {
-  const body = await keyRequest<{ models: ModelChoice[] }>("/api/ai/keys/models", { method: "POST", body: JSON.stringify(input) });
-  return Array.isArray(body.models) ? body.models : [];
+const MODELS_FRESH_FOR_MS = 10 * 60_000;
+const modelCache = new Map<BYOKProviderId, { at: number; models: ModelInfo[] }>();
+
+/** The saved key changed, so what it may use has to be asked again. */
+export function forgetModelLists(): void {
+  modelCache.clear();
+}
+
+/**
+ * The models the provider offers right now for the pasted key, or for the saved key
+ * when `apiKey` is left out, each with what it can do.
+ */
+export async function listAIModels(input: { provider: BYOKProviderId; apiKey?: string; fresh?: boolean }): Promise<ModelInfo[]> {
+  const cached = input.apiKey ? undefined : modelCache.get(input.provider);
+  if (cached && !input.fresh && Date.now() - cached.at < MODELS_FRESH_FOR_MS) return cached.models;
+  const body = await keyRequest<{ models: ModelInfo[] }>("/api/ai/keys/models", { method: "POST", body: JSON.stringify({ provider: input.provider, apiKey: input.apiKey }) });
+  const models = Array.isArray(body.models) ? body.models : [];
+  if (!input.apiKey && models.length) modelCache.set(input.provider, { at: Date.now(), models });
+  return models;
 }
 
 /* ------------------------------------------------------------------ */
@@ -202,7 +225,7 @@ export async function migrateLegacyBrowserKeys(): Promise<void> {
 /* ------------------------------------------------------------------ */
 
 interface NeutralChunk {
-  type?: "token" | "usage" | "error" | "stage" | "replace";
+  type?: "token" | "usage" | "error" | "stage" | "replace" | "notice";
   text?: string;
   promptTokens?: number;
   outputTokens?: number;
@@ -216,7 +239,7 @@ export class MissingKeyError extends Error {
   }
 }
 
-export interface ActiveAIKey { provider: BYOKProviderId; model: string }
+export interface ActiveAIKey { provider: BYOKProviderId; model: string; /** The model's display name, when the server knows it. */ label?: string }
 
 export class BYOKProvider implements AIProvider {
   readonly providerId: BYOKProviderId;
@@ -228,7 +251,7 @@ export class BYOKProvider implements AIProvider {
     this.providerId = active.provider;
     this.modelId = active.model;
     const option = BYOK_PROVIDERS[active.provider];
-    const modelLabel = option.models.find(model => model.id === active.model)?.label.split(" — ")[0] ?? active.model;
+    const modelLabel = active.label ?? option.models.find(model => model.id === active.model)?.label.split(" — ")[0] ?? active.model;
     this.modelName = `${option.shortLabel} · ${modelLabel}`;
   }
 
@@ -250,13 +273,14 @@ export class BYOKProvider implements AIProvider {
     taskId?: string,
     onReplace?: (text: string) => void,
     resume?: boolean,
+    thinking?: ThinkingRequest,
   ): Promise<{ text: string; outputTokens: number; promptTokens?: number }> {
     if (!taskId) throw new Error("Folio AI generation requires an active Folio AI task.");
     onStage?.("Connecting to your AI provider…");
     const response = await fetch("/api/ai/generate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ taskId, messages, ...(resume ? { resume: true } : {}) }),
+      body: JSON.stringify({ taskId, messages, ...(resume ? { resume: true } : {}), ...(thinking ? { thinking } : {}) }),
       signal,
     });
     if (!response.ok) {
@@ -293,6 +317,9 @@ export class BYOKProvider implements AIProvider {
         onToken(chunk.text);
       }
       if (chunk.type === "stage" && chunk.text) onStage?.(chunk.text);
+      if (chunk.type === "notice" && chunk.message && typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent(AI_NOTICE_EVENT, { detail: chunk.message }));
+      }
       if (chunk.type === "replace" && typeof chunk.text === "string") {
         text = chunk.text;
         onReplace?.(chunk.text);

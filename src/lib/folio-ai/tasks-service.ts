@@ -10,6 +10,7 @@ import { FOLIO_AI_CONFIG } from "@/lib/folio-ai/config";
 import { AIRequestError } from "@/lib/folio-ai/errors";
 import { liveGenerationIds } from "@/lib/folio-ai/live-generations";
 import type { AIActionResult, AITaskRecord, AITaskStatus } from "@/lib/folio-ai/types";
+import { splitAttachmentNote } from "@/lib/folio-ai/attachments";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 const USER_LOCK_SALT = 71_042;
@@ -43,7 +44,7 @@ export function mapTaskRow(row: typeof folioAiTasks.$inferSelect): AITaskRecord 
 }
 
 function deriveTitle(prompt: string): string {
-  const clean = prompt.replace(/\s+/g, " ").trim();
+  const clean = splitAttachmentNote(prompt).text.replace(/\s+/g, " ").trim();
   if (!clean) return "New conversation";
   return clean.length > 48 ? `${clean.slice(0, 47)}…` : clean;
 }

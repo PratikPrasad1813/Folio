@@ -162,7 +162,7 @@ try {
     if (screen.calendar) await page.locator(".gcal-card.is-compact").waitFor({ timeout: 30_000 });
     if (screen.ai) {
       await page.getByText("Help me make a thoughtful plan for this week.").waitFor({ timeout: 30_000 });
-      await page.locator(".fa-composer textarea").waitFor({ timeout: 30_000 });
+      await page.locator("#folio-ai-message").waitFor({ timeout: 30_000 });
     }
     if (screen.path === "/tasks" || screen.path === "/projects") await page.waitForFunction(() => !document.querySelector('.sf-results-pending') && document.querySelector('.pj-results-count')?.textContent?.includes('matching'), { timeout: 30_000 });
     await page.waitForFunction(() => !document.querySelector('.pj-skeleton, .gcal-card.is-loading, .modal-backdrop, .sf-popover'), { timeout: 30_000 });

@@ -41,6 +41,7 @@
 
 import { useSyncExternalStore } from "react";
 import type { User } from "@/lib/types";
+import { isLocalMode, LOCAL_SESSION_TOKEN } from "@/lib/desktop/local-mode";
 import { isDesktopRuntime } from "@/lib/desktop/runtime";
 import { desktopApiUrl } from "@/lib/desktop/api-base";
 import {
@@ -138,7 +139,8 @@ class DesktopSyncEngine {
 
   /** Idempotent engine bootstrap. Only meaningful in the desktop runtime. */
   start(): void {
-    if (this.started || typeof window === "undefined") return;
+    // A local user has no account to sync with: nothing is ever sent.
+    if (this.started || typeof window === "undefined" || isLocalMode()) return;
     this.started = true;
 
     this.onlineHandler = () => {
@@ -225,8 +227,8 @@ class DesktopSyncEngine {
       }
 
       const session = await getDesktopSession();
-      if (!session) {
-        // Not signed in on this device (fresh install or after sign-out).
+      if (!session || session.token === LOCAL_SESSION_TOKEN) {
+        // Not signed in on this device (fresh install or after sign-out), or a local user, who has nothing to sync.
         this.setStatus({ ...IDLE_STATUS });
         return;
       }

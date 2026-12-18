@@ -19,6 +19,7 @@ import {
 import type { readProfile } from "@/lib/profile-service";
 import { Spinner } from "@/components/ui";
 import { EMAIL_FEATURES_ENABLED, EMAIL_FEATURES_NOTICE } from "@/lib/feature-flags";
+import { desktopSignOut } from "@/lib/desktop/auth-store";
 
 export function ProfileSettings() {
   const [profile, setProfile] = useState<Awaited<ReturnType<typeof readProfile>> | null>(null);
@@ -28,6 +29,8 @@ export function ProfileSettings() {
   const [verifyBusy, setVerifyBusy] = useState(false);
   const [verifyMessage, setVerifyMessage] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
   const [guideBusy, setGuideBusy] = useState(false);
+  // A "Folio local user": the desktop app used without an account.
+  const local = profile?.user.provider === "local";
 
   useEffect(() => {
     const controller = new AbortController();
@@ -94,7 +97,7 @@ export function ProfileSettings() {
     <section className="panel settings-card personalization-card">
       <div className="settings-section-heading">
         <h2>Made a little more yours.</h2>
-        <p>Your profile, email verification, and connected sign-in accounts.</p>
+        <p>{local ? "Your profile on this computer." : "Your profile, email verification, and connected sign-in accounts."}</p>
       </div>
 
       {connectionNotice && (
@@ -130,7 +133,7 @@ export function ProfileSettings() {
               <Palette size={13} />
               {profile.personal.theme === "system" ? "Follow system" : profile.personal.theme}
             </span>
-            {(profile.user.emailVerified || (EMAIL_FEATURES_ENABLED && profile.user.provider === "email")) && (
+            {!local && (profile.user.emailVerified || (EMAIL_FEATURES_ENABLED && profile.user.provider === "email")) && (
               <span>
                 {profile.user.emailVerified ? <CircleCheck size={13} /> : <ShieldAlert size={13} />}
                 {profile.user.emailVerified ? "Email verified" : "Email unverified"}
@@ -145,10 +148,12 @@ export function ProfileSettings() {
             </p>
           )}
           <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-            <Link href="/preferences" className="pj-btn is-secondary">
-              Edit profile &amp; preferences
-              <ArrowUpRight size={14} />
-            </Link>
+            {!local && (
+              <Link href="/preferences" className="pj-btn is-secondary">
+                Edit profile &amp; preferences
+                <ArrowUpRight size={14} />
+              </Link>
+            )}
             {EMAIL_FEATURES_ENABLED && !profile.user.emailVerified && profile.user.provider === "email" && (
               <button
                 type="button"
@@ -186,7 +191,24 @@ export function ProfileSettings() {
             </p>
           )}
 
-          <div className="profile-connections">
+          {local && (
+            <div className="profile-connections">
+              <h3>
+                <Link2 size={14} />
+                Sync with an account
+              </h3>
+              <p>
+                You are using Folio on this computer only, so nothing is sent to Folio’s servers and your work is not synced anywhere.
+                To use Folio on the website and other computers, sign in to an account. Folio will then ask whether to add the work on this computer to it.
+              </p>
+              <button type="button" className="pj-btn is-secondary" onClick={() => void desktopSignOut()}>
+                Sign in to an account
+                <ArrowUpRight size={14} />
+              </button>
+            </div>
+          )}
+
+          {!local && <div className="profile-connections">
             <h3>
               <Link2 size={14} />
               Sign-in method
@@ -213,7 +235,7 @@ export function ProfileSettings() {
                 </div>
               );
             })}
-          </div>
+          </div>}
         </>
       )}
     </section>

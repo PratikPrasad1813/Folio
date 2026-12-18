@@ -30,7 +30,8 @@ export async function connectAIProvider(): Promise<AIProvider> {
   const status = await fetchAIKeyStatus();
   if (!status.vaultReady) throw new Error(status.vaultMessage || "Folio’s server cannot store AI keys right now.");
   if (!status.active) throw new MissingKeyError();
-  provider = new BYOKProvider({ provider: status.active.provider, model: status.active.model });
+  const { info } = status.active;
+  provider = new BYOKProvider({ provider: status.active.provider, model: status.active.model, label: info?.described ? info.label : undefined });
   return provider;
 }
 

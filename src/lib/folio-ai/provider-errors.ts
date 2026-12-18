@@ -2,11 +2,12 @@
  * Turns whatever an AI provider (or the network in between) throws into one calm,
  * plain-English sentence that says what is wrong and what to do about it.
  *
- * No SDK imports: errors are read by their shape, so this works the same for all
- * four providers. Nothing here ever returns a secret: keys are scrubbed from every
- * piece of text that is passed through.
+ * No SDK imports: errors are read by their shape, so this works the same for every
+ * provider, whether Folio's server is asking or the desktop app is asking straight
+ * from the person's computer. Nothing here ever returns a secret: keys are scrubbed
+ * from every piece of text that is passed through.
  */
-import type { BYOKProviderId } from "@/lib/folio-ai/provider-catalog";
+import { BYOK_PROVIDERS, isLocalProviderId, type BYOKProviderId } from "@/lib/folio-ai/provider-catalog";
 import { PROVIDER_NAMES, withArticle } from "@/lib/folio-ai/key-rules";
 
 export interface ExplainedProviderError {
@@ -18,7 +19,7 @@ export interface ExplainedProviderError {
   status: number;
   /** What the provider itself said, shortened and with keys removed. Safe to log. */
   detail: string;
-  /** True when asking again without the reasoning option might succeed. */
+  /** True when the provider refused the request itself, so a plainer request might be accepted. */
   retryableWithoutReasoning: boolean;
 }
 
@@ -31,6 +32,7 @@ export function redactSecrets(text: string, secrets: string[] = []): string {
   return clean
     .replace(/sk-(?:ant|or|proj|svcacct)?-?[A-Za-z0-9_-]{16,}/g, "…")
     .replace(/AIza[0-9A-Za-z_-]{20,}/g, "…")
+    .replace(/(?:gsk_|xai-|\bsk_)[A-Za-z0-9_-]{16,}/g, "…")
     .replace(/Bearer\s+[A-Za-z0-9._~+/=-]{12,}/gi, "Bearer …");
 }
 
@@ -61,20 +63,27 @@ function codeOf(error: unknown): string {
   return typeof code === "string" ? code : "";
 }
 
+/** Where the request was made from: Folio's server, or this computer (desktop local mode). */
+export type RequestOrigin = "server" | "device";
+
 const REGION = /location is not supported|not available in your (?:country|region)|region.{0,30}not supported/i;
-const AUTH = /api[ _-]?key (?:not valid|is invalid|invalid)|invalid[ _-]?api[ _-]?key|incorrect api key|invalid x-api-key|invalid_api_key|authentication|unauthorized|permission[_ ]denied|credentials/i;
-const BILLING = /insufficient (?:credit|fund|balance|quota)|credit balance is too low|requires more credits|billing|payment required|add credits/i;
+const AUTH = /api[ _-]?key (?:not valid|is invalid|invalid)|invalid[ _-]?api[ _-]?(?:key|token)|incorrect api key|invalid x-api-key|invalid_api_key|authentication|unauthorized|permission[_ ]denied|credentials/i;
+const BILLING = /insufficient[ _](?:credit|fund|balance|quota)|credit balance is too low|requires more credits|billing|payment required|add credits|arrearage|account is in good standing|no resource package/i;
 const MODEL_MISSING = /(?:model|models\/)[^.]{0,80}(?:not found|does not exist|is not supported|not available|unknown)|not_found_error|no such model|invalid model/i;
 const QUOTA = /quota|resource[_ ]exhausted|exceeded your current|rate[_ ]limit|too many requests/i;
 const TOO_LONG = /context (?:length|window)|maximum context|too long|too many tokens|prompt is too long|reduce the length/i;
+const PER_MINUTE = /tokens per minute|\bTPM\b/i;
 
 export function explainProviderError(
   provider: BYOKProviderId,
   model: string,
   error: unknown,
   secrets: string[] = [],
+  origin: RequestOrigin = "server",
 ): ExplainedProviderError {
   const name = PROVIDER_NAMES[provider];
+  const local = isLocalProviderId(provider);
+  const from = origin === "device" ? "Folio" : "Folio’s server";
   const status = numberOf((error as { status?: unknown })?.status);
   const networkCode = codeOf(error);
   const sentence = providerSentence(error);
@@ -94,23 +103,57 @@ export function explainProviderError(
     ["ETIMEDOUT", "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT"].includes(networkCode) ||
     status === 408 || status === 504
   ) {
-    return make("provider_timeout", `${name} took too long to answer. Try again, or pick a faster model in AI Settings.`, 504);
+    return make(
+      "provider_timeout",
+      local
+        ? `${name} took too long to answer. A large model can be slow to start the first time. Try again, or pick a smaller model in AI Settings.`
+        : `${name} took too long to answer. Try again, or pick a faster model in AI Settings.`,
+      504,
+    );
   }
   if (
     ["ECONNRESET", "ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "EPIPE", "UND_ERR_SOCKET"].includes(networkCode) ||
     (error as { name?: string })?.name === "APIConnectionError" ||
     (!status && /connection error|fetch failed|network|socket hang up/i.test(sentence))
   ) {
-    return make("provider_unreachable", `Folio’s server could not reach ${name} just now. Try again in a moment.`);
+    return make(
+      "provider_unreachable",
+      local
+        ? `Folio could not reach ${name} on this computer. Open ${name} and make sure its server is running, then try again. ${name} is optional: you can pick a cloud provider in AI Settings instead.`
+        : origin === "device"
+          ? `Folio could not reach ${name}. Check your internet connection and try again. Your antivirus or firewall may also be blocking Folio.`
+          : `Folio’s server could not reach ${name} just now. Try again in a moment.`,
+    );
+  }
+  if (local) {
+    if (status === 404 || MODEL_MISSING.test(text)) {
+      return make(
+        "provider_model_missing",
+        model
+          ? `${name} does not have a model called “${model}”. Download it in ${name} first, then press “Refresh list” in AI Settings.`
+          : `No model is chosen. Download a model in ${name}, then press “Refresh list” in AI Settings.`,
+      );
+    }
+    if (status === 400) return make("provider_bad_request", `${name} did not accept this request. Check that the model you picked is a chat model.`, 502, true);
+    if (status >= 500) return make("provider_unavailable", `${name} could not run this model. It may need more memory than this computer has free. Try a smaller model.`);
+    return make("provider_error", `${name} could not complete this request. Check that ${name} is running, then try again.`);
   }
   if (REGION.test(text)) {
-    return make("provider_region", `${name} does not allow this key to be used from the region Folio’s server is in. Try OpenRouter, or another provider, in AI Settings.`);
+    return make("provider_region", `${name} does not allow this key to be used from the region ${from} is in. Try OpenRouter, or another provider, in AI Settings.`);
   }
-  if (status === 401 || AUTH.test(text)) {
-    return make("provider_auth_error", `${name} did not accept this API key. Check that you copied the whole key, and that it is ${withArticle(name)} key.`);
+  // Sarvam answers a wrong key with 403 and says so only in the error code.
+  if (status === 401 || AUTH.test(text) || networkCode.startsWith("invalid_api_key")) {
+    const hint = BYOK_PROVIDERS[provider].authHint;
+    return make("provider_auth_error", `${name} did not accept this API key. Check that you copied the whole key, and that it is ${withArticle(name)} key.${hint ? ` ${hint}` : ""}`);
   }
   if (status === 402 || BILLING.test(text)) {
     return make("provider_billing", `Your ${name} account has no credit left, or billing is not set up. Fix that with ${name}, then try again.`);
+  }
+  if (PER_MINUTE.test(text)) {
+    return make(
+      "provider_rate_limited",
+      `This request is bigger than your ${name} plan allows in one minute. Wait a minute, start a new chat so there is less to send, or pick another model in AI Settings.`,
+    );
   }
   if (status === 404 || MODEL_MISSING.test(text)) {
     return make(

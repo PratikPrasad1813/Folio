@@ -6,6 +6,7 @@ import { folioAiConversations, folioAiMessages } from "@/db/schema";
 import { requireUser, sameOrigin } from "@/lib/auth";
 import { SearchInputError } from "@/lib/search-types";
 import { aiJson, aiError, parseSmallJson } from "@/lib/folio-ai/http";
+import { splitAttachmentNote } from "@/lib/folio-ai/attachments";
 
 export const dynamic = "force-dynamic";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -68,7 +69,7 @@ function validateMessage(raw: unknown, index: number): IncomingMessage {
 /** Derives a readable title from the first user message. */
 function deriveTitle(messages: { role: string; content: string }[]): string {
   const first = messages.find(message => message.role === "user")?.content ?? "";
-  const clean = first.replace(/\s+/g, " ").trim();
+  const clean = splitAttachmentNote(first).text.replace(/\s+/g, " ").trim();
   if (!clean) return "New conversation";
   return clean.length > 48 ? `${clean.slice(0, 47)}…` : clean;
 }

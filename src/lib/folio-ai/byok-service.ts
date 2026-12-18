@@ -1,15 +1,17 @@
 /**
- * Folio AI BYOK engine (server-side only).
+ * Folio AI BYOK engine.
  *
- * Folio ships no central AI provider key. Every inference request carries the
- * user's own credentials through request headers, and this module is the single
- * place where third-party AI SDKs are constructed or called:
+ * Folio ships no central AI provider key. Every request is made with the person's
+ * own key, and this module is the single place where AI SDKs are constructed or
+ * called. It runs in two places:
  *
- *   anthropic   -> @anthropic-ai/sdk   (Claude)
- *   openai      -> openai              (GPT)
- *   openrouter  -> openai              (same SDK, OpenRouter base URL)
- *   google      -> openai              (same SDK, Google AI Studio's official
- *                                      OpenAI-compatible endpoint)
+ *   - on Folio's server, for the website and for desktop apps signed in to an account;
+ *   - inside the desktop app for a local user (`config.device`), where the request
+ *     goes from this computer straight to the provider and never touches Folio.
+ *
+ * Anthropic is spoken to with `@anthropic-ai/sdk`; every other provider speaks the
+ * OpenAI chat format, so the `openai` SDK is pointed at its address. What differs
+ * between providers is written down in @/lib/folio-ai/provider-catalog.
  *
  * Nothing here may read provider credentials from the environment. The person's
  * key arrives already opened (see @/lib/folio-ai/key-store) or, for apps older
@@ -21,13 +23,19 @@ import OpenAI from "openai";
 import { AIRequestError } from "@/lib/folio-ai/errors";
 import { FOLIO_AI_CONFIG } from "@/lib/folio-ai/config";
 import { explainProviderError } from "@/lib/folio-ai/provider-errors";
+import { createThinkFilter, stripThinking, textOfContent } from "@/lib/folio-ai/reply-text";
+import { mediaAttachments, type Attachment } from "@/lib/folio-ai/attachments";
+import type { ThinkingRequest } from "@/lib/folio-ai/model-info";
+import { anthropicAttempts, thinkingFields, thinkingRoom } from "@/lib/folio-ai/thinking";
 
 import {
   BYOK_PROVIDER_IDS,
   BYOK_PROVIDERS,
   isBYOKProviderId,
+  isCloudProviderId,
   type BYOKProviderId,
   type BYOKProviderMeta,
+  type ProviderWire,
 } from "@/lib/folio-ai/provider-catalog";
 
 export { BYOK_PROVIDER_IDS, BYOK_PROVIDERS, isBYOKProviderId };
@@ -35,8 +43,14 @@ export type { BYOKProviderId, BYOKProviderMeta };
 
 export interface BYOKConfig {
   provider: BYOKProviderId;
+  /** Empty for Ollama and LM Studio, which have no keys. */
   apiKey: string;
   model: string;
+  /**
+   * Set only by the desktop app for a local user: the request is made from this
+   * computer with this `fetch`. Without it the code is running on Folio's server.
+   */
+  device?: { fetch: typeof fetch };
 }
 
 const HEADER_KEY = "x-user-ai-key";
@@ -58,7 +72,7 @@ export function requireBYOKConfig(request: Request): BYOKConfig {
   if (apiKey.length < 8 || apiKey.length > 512) {
     throw new AIRequestError("Please provide an API key in AI Settings.", 400, "api_key_required");
   }
-  if (!isBYOKProviderId(providerRaw)) {
+  if (!isCloudProviderId(providerRaw)) {
     throw new AIRequestError("Please provide an API key in AI Settings.", 400, "api_key_required");
   }
   const meta = BYOK_PROVIDERS[providerRaw];
@@ -66,29 +80,27 @@ export function requireBYOKConfig(request: Request): BYOKConfig {
   return { provider: providerRaw, apiKey, model };
 }
 
-/** OpenAI-compatible base URLs: providers reachable through the `openai` SDK. */
-const OPENAI_COMPATIBLE_BASE_URLS: Partial<Record<BYOKProviderId, string>> = {
-  openrouter: "https://openrouter.ai/api/v1",
-  // Google AI Studio's official OpenAI-compatible endpoint (streaming and
-  // stream_options.include_usage are supported; unknown parameters are ignored).
-  google: "https://generativelanguage.googleapis.com/v1beta/openai/",
-};
-
 /** Builds the provider SDK client for a BYOK config. Never cached — keys are per-request. */
 export function createBYOKClient(config: BYOKConfig): { kind: "anthropic"; client: Anthropic } | { kind: "openai"; client: OpenAI } {
-  if (config.provider === "anthropic") {
-    return {
-      kind: "anthropic",
-      client: new Anthropic({ apiKey: config.apiKey, maxRetries: 0 }),
-    };
+  const meta = BYOK_PROVIDERS[config.provider];
+  if (meta.local && !config.device) {
+    // Folio's server must never call "localhost" for someone: that would be the server itself.
+    throw new AIRequestError(`${meta.shortLabel} runs on your own computer, so Folio’s server cannot reach it. Use it in the Folio desktop app as a local user.`, 400, "local_provider");
   }
-  const baseURL = OPENAI_COMPATIBLE_BASE_URLS[config.provider];
+  const shared = {
+    maxRetries: 0,
+    ...(config.device ? { fetch: config.device.fetch, dangerouslyAllowBrowser: true } : {}),
+  };
+  if (meta.wire.protocol === "anthropic") {
+    return { kind: "anthropic", client: new Anthropic({ apiKey: config.apiKey, ...shared }) };
+  }
   return {
     kind: "openai",
     client: new OpenAI({
-      apiKey: config.apiKey,
-      ...(baseURL ? { baseURL } : {}),
-      maxRetries: 0,
+      // The SDK insists on a value; Ollama and LM Studio ignore it.
+      apiKey: config.apiKey || "local",
+      ...(meta.wire.baseURL ? { baseURL: meta.wire.baseURL } : {}),
+      ...shared,
       ...(config.provider === "openrouter" ? { defaultHeaders: { "X-Title": "Folio Workspace Studio" } } : {}),
     }),
   };
@@ -103,17 +115,23 @@ export function createBYOKClient(config: BYOKConfig): { kind: "anthropic"; clien
 function wrapProviderError(config: BYOKConfig, error: unknown): unknown {
   if (error instanceof AIRequestError) return error;
   if ((error as { name?: string })?.name === "AbortError" || (error as { name?: string })?.name === "APIUserAbortError") return error;
-  const explained = explainProviderError(config.provider, config.model, error, [config.apiKey]);
+  const explained = explainProviderError(config.provider, config.model, error, [config.apiKey], config.device ? "device" : "server");
   // One line for whoever runs the server: what failed, never the key.
   console.error(`[folio-ai] ${config.provider} request failed`, { model: config.model, status: (error as { status?: unknown })?.status, code: explained.code, detail: explained.detail });
   return new AIRequestError(explained.message, explained.status, explained.code);
 }
 
-/** OpenAI models that think before they answer (the GPT-5 family and the o-series). */
+/** OpenAI models that think before they answer (the GPT-5 family and later, and the o-series). */
 function isOpenAIReasoningModel(model: string): boolean {
-  return /^(?:gpt-5|o\d)/i.test(model.trim());
+  return /^(?:gpt-(?:[5-9]|\d{2,})|o\d)/i.test(model.trim());
 }
 
+/** Models that accept a `reasoning_effort` setting and do better with a light one. */
+function takesReasoningEffort(provider: BYOKProviderId, model: string): boolean {
+  return provider === "google" || (provider === "openai" && isOpenAIReasoningModel(model));
+}
+
+type LengthField = ProviderWire["lengthField"];
 type ChatLimits =
   | { max_tokens: number; reasoning_effort?: "low" }
   | { max_completion_tokens: number; reasoning_effort?: "low" };
@@ -121,43 +139,158 @@ type ChatLimits =
 /**
  * Length and "thinking" settings for the OpenAI-style providers.
  *
- * Models that think before they answer (Google's Gemini 3 and 4, OpenAI's GPT-5 and
- * o-series) count that thinking toward the length limit. With a small limit and the
- * default thinking level, such a model can use up everything it is allowed and write
- * no reply at all, so these get more room and a lighter thinking level
- * (`reasoning_effort`). Everyone else keeps the normal limit.
+ * Models that think before they answer count that thinking toward the length limit.
+ * With a small limit, such a model can use up everything it is allowed and write no
+ * reply at all, so these get more room (and, where it can be asked for, a lighter
+ * thinking level). The numbers per provider are in the provider catalog.
  */
 export function openAIChatLimits(
   provider: BYOKProviderId,
   model: string,
   maxOutputTokens: number,
   withReasoning = true,
+  lengthField: LengthField = BYOK_PROVIDERS[provider].wire.lengthField,
 ): ChatLimits {
-  const effort = withReasoning ? { reasoning_effort: "low" as const } : {};
-  if (provider === "google") return { max_tokens: Math.max(4096, maxOutputTokens * 4), ...effort };
-  if (provider === "openrouter") return { max_tokens: Math.max(2048, maxOutputTokens * 2) };
-  if (isOpenAIReasoningModel(model)) return { max_completion_tokens: Math.max(4096, maxOutputTokens * 4), ...effort };
-  return { max_completion_tokens: Math.max(256, maxOutputTokens) };
+  const { wire } = BYOK_PROVIDERS[provider];
+  const openAIThinks = provider === "openai" && isOpenAIReasoningModel(model);
+  const multiplier = openAIThinks ? 4 : wire.outputMultiplier;
+  const floor = openAIThinks ? 4096 : wire.minOutputTokens;
+  const limit = Math.max(floor, maxOutputTokens * multiplier);
+  const effort = withReasoning && takesReasoningEffort(provider, model) ? { reasoning_effort: "low" as const } : {};
+  return lengthField === "max_tokens" ? { max_tokens: limit, ...effort } : { max_completion_tokens: limit, ...effort };
 }
 
-/** True when the thinking option is part of the request, so asking again without it makes sense. */
-function sendsReasoning(provider: BYOKProviderId, model: string): boolean {
-  return provider === "google" || (provider === "openai" && isOpenAIReasoningModel(model));
+/** What a chat request looks like: with the optional settings or without, and how the length is named. */
+interface RequestShape {
+  optional: boolean;
+  lengthField: LengthField;
 }
 
-/** The provider refused the request itself and a plainer request might be accepted (for example an option the model does not know). */
-function mayRetryWithoutReasoning(config: BYOKConfig, error: unknown): boolean {
-  if (!sendsReasoning(config.provider, config.model)) return false;
-  if (error instanceof AIRequestError) return false;
-  return explainProviderError(config.provider, config.model, error, [config.apiKey]).retryableWithoutReasoning;
+function statusOf(error: unknown): number {
+  const status = (error as { status?: unknown })?.status;
+  return typeof status === "number" ? status : 0;
+}
+
+function messageOf(error: unknown): string {
+  return String((error as { message?: unknown })?.message ?? "");
+}
+
+/**
+ * After a refused request, the next, plainer way of asking — or null when asking
+ * again would not help. A provider may not know an optional setting, or may want
+ * the reply length named the other way.
+ */
+export function plainerShape(provider: BYOKProviderId, model: string, shape: RequestShape, error: unknown, thinking = false): RequestShape | null {
+  if (error instanceof AIRequestError) return null;
+  const status = statusOf(error);
+  if (status !== 400 && status !== 422) return null;
+  const message = messageOf(error);
+  const wrongLengthName =
+    message.includes(shape.lengthField) &&
+    /unsupported|unknown|unrecogni[sz]ed|not (?:permitted|supported|allowed)|extra (?:inputs?|fields?|forbidden)|extra_forbidden|use ['"`]?max_/i.test(message);
+  if (wrongLengthName) {
+    return { ...shape, lengthField: shape.lengthField === "max_tokens" ? "max_completion_tokens" : "max_tokens" };
+  }
+  if (refusesTokenLimit(error)) return null; // asking for less is handled separately
+  const { wire } = BYOK_PROVIDERS[provider];
+  const hasOptional = thinking || wire.streamUsage || Boolean(wire.extraBody) || takesReasoningEffort(provider, model);
+  if (!shape.optional || !hasOptional) return null;
+  return explainProviderError(provider, model, error).retryableWithoutReasoning ? { ...shape, optional: false } : null;
+}
+
+const THINKING_REFUSED = "This model did not accept that thinking level, so Folio used the model’s own setting.";
+const ABOUT_THINKING = /think|reason|effort|budget/i;
+
+/** Sends a request, asking more plainly if the provider refuses the way it was put. */
+async function sendAdapting<T>(
+  config: BYOKConfig,
+  send: (shape: RequestShape) => Promise<T>,
+  thinking = false,
+  onNotice?: (message: string) => void,
+): Promise<T> {
+  let shape: RequestShape = { optional: true, lengthField: BYOK_PROVIDERS[config.provider].wire.lengthField };
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await send(shape);
+    } catch (error) {
+      const next = attempt < 2 ? plainerShape(config.provider, config.model, shape, error, thinking) : null;
+      if (!next) throw error;
+      if (thinking && shape.optional && !next.optional && ABOUT_THINKING.test(messageOf(error))) onNotice?.(THINKING_REFUSED);
+      shape = next;
+    }
+  }
+}
+
+export interface StreamChatMessage {
+  role: "system" | "user" | "assistant";
+  content: string;
+  /** Pictures, PDFs and sound sent with a person's message. Text files are already part of `content`. */
+  attachments?: Attachment[];
 }
 
 export interface StreamChatOptions {
-  messages: { role: "system" | "user" | "assistant"; content: string }[];
+  messages: StreamChatMessage[];
   signal: AbortSignal;
   maxOutputTokens: number;
+  /** How hard to think. Left out for "Auto". */
+  thinking?: ThinkingRequest;
   onToken: (text: string) => void;
   onUsage?: (usage: { promptTokens?: number; outputTokens?: number }) => void;
+  /** The model is thinking: not part of the reply, but a sign that it is at work. */
+  onThinking?: () => void;
+  /** Something that was asked for had to be left out; the sentence says what. */
+  onNotice?: (message: string) => void;
+}
+
+/** Refuses, in plain words, a file this provider's chat request has no place for. */
+function checkMediaFits(config: BYOKConfig, messages: StreamChatMessage[]): boolean {
+  const meta = BYOK_PROVIDERS[config.provider];
+  const media = messages.flatMap(message => mediaAttachments(message.attachments ?? []));
+  if (media.some(item => item.kind === "pdf") && !meta.wire.pdfInput) {
+    throw new AIRequestError(`Folio cannot send PDF files to ${meta.shortLabel}. Remove the PDF, or choose another provider.`, 400, "attachment_unsupported");
+  }
+  if (media.some(item => item.kind === "audio") && !meta.wire.audioInput) {
+    throw new AIRequestError(`Folio cannot send sound clips to ${meta.shortLabel}. Remove the clip, or choose another provider.`, 400, "attachment_unsupported");
+  }
+  return media.length > 0;
+}
+
+function openAIContent(message: StreamChatMessage) {
+  const media = message.role === "user" ? mediaAttachments(message.attachments ?? []) : [];
+  if (!media.length) return message.content;
+  return [
+    { type: "text" as const, text: message.content },
+    ...media.map(item => {
+      if (item.kind === "image") return { type: "image_url" as const, image_url: { url: `data:${item.mime};base64,${item.data}` } };
+      if (item.kind === "pdf") return { type: "file" as const, file: { filename: item.name, file_data: `data:application/pdf;base64,${item.data}` } };
+      return { type: "input_audio" as const, input_audio: { data: item.data, format: item.mime === "audio/wav" ? "wav" as const : "mp3" as const } };
+    }),
+  ];
+}
+
+function anthropicContent(message: StreamChatMessage): Anthropic.MessageParam["content"] {
+  const media = message.role === "user" ? mediaAttachments(message.attachments ?? []) : [];
+  if (!media.length) return message.content;
+  const blocks: Anthropic.ContentBlockParam[] = [];
+  for (const item of media) {
+    if (item.kind === "image") {
+      blocks.push({ type: "image", source: { type: "base64", media_type: item.mime as "image/jpeg" | "image/png" | "image/webp" | "image/gif", data: item.data } });
+    } else if (item.kind === "pdf") {
+      blocks.push({ type: "document", title: item.name, source: { type: "base64", media_type: "application/pdf", data: item.data } });
+    }
+  }
+  blocks.push({ type: "text", text: message.content });
+  return blocks;
+}
+
+/** A refusal that is about an attached file, said in a way that tells the person what to do. */
+function wrapFileError(config: BYOKConfig, hasMedia: boolean, error: unknown): unknown {
+  const status = statusOf(error);
+  if (hasMedia && (status === 413 || ((status === 400 || status === 415 || status === 422) && /image|vision|multimodal|modalit|file|document|audio|pdf|content/i.test(messageOf(error))))) {
+    const name = BYOK_PROVIDERS[config.provider].shortLabel;
+    return new AIRequestError(`${name} could not read the attached file with this model. Pick a model that accepts it, or send your message without the file.`, 400, "attachment_refused");
+  }
+  return wrapProviderError(config, error);
 }
 
 /**
@@ -191,40 +324,56 @@ class TokenLimitRefused extends Error {
   constructor(readonly original: unknown) { super("token limit refused"); }
 }
 function refusesTokenLimit(error: unknown): boolean {
-  const status = (error as { status?: unknown })?.status;
+  const status = statusOf(error);
+  const message = messageOf(error);
+  // Some free plans also count the room asked for against a per-minute allowance.
+  if (status === 413) return /tokens per minute|request too large/i.test(message);
   if (status !== 400 && status !== 422) return false;
-  const message = String((error as { message?: unknown })?.message ?? "");
+  // Some providers name the refused setting in a field of its own, not in the sentence.
+  const param = (error as { param?: unknown })?.param;
+  if (param === "max_tokens" || param === "max_completion_tokens") return true;
   return /max(?:imum)?[_ ]?(?:completion[_ ]|output[_ ])?tokens|(?:completion|output) tokens|token limit/i.test(message);
 }
 
 async function streamOnce(config: BYOKConfig, options: StreamChatOptions, maxOutputTokens: number): Promise<void> {
+  const hasMedia = checkMediaFits(config, options.messages);
   const client = createBYOKClient(config);
   const systemText = options.messages.filter(m => m.role === "system").map(m => m.content).join("\n\n");
-  const chatMessages = options.messages
-    .filter(m => m.role !== "system")
-    .map(m => ({ role: m.role as "user" | "assistant", content: m.content }));
+  const chatMessages = options.messages.filter(m => m.role !== "system");
 
   if (client.kind === "anthropic") {
+    const attempts = anthropicAttempts(options.thinking);
     let stream;
-    try {
-      stream = await client.client.messages.create(
-        {
-          model: config.model,
-          max_tokens: Math.max(256, maxOutputTokens),
-          ...(systemText ? { system: systemText } : {}),
-          messages: chatMessages,
-          stream: true,
-        },
-        { signal: options.signal },
-      );
-    } catch (error) {
-      if (refusesTokenLimit(error)) throw new TokenLimitRefused(error);
-      throw wrapProviderError(config, error);
+    for (let index = 0; !stream; index++) {
+      const attempt = attempts[index];
+      try {
+        stream = await client.client.messages.create(
+          {
+            model: config.model,
+            max_tokens: Math.max(256, maxOutputTokens) + attempt.extraTokens,
+            ...(systemText ? { system: systemText } : {}),
+            messages: chatMessages.map(m => ({ role: m.role as "user" | "assistant", content: anthropicContent(m) })),
+            ...(attempt.params as Partial<Anthropic.MessageCreateParamsStreaming>),
+            stream: true,
+          },
+          { signal: options.signal },
+        );
+      } catch (error) {
+        if (refusesTokenLimit(error)) throw new TokenLimitRefused(error);
+        // Claude generations word thinking differently: try the next way before giving up.
+        if (index < attempts.length - 1 && statusOf(error) === 400 && ABOUT_THINKING.test(messageOf(error))) {
+          if (index === attempts.length - 2) options.onNotice?.(THINKING_REFUSED);
+          continue;
+        }
+        throw wrapFileError(config, hasMedia, error);
+      }
     }
     try {
       for await (const event of stream) {
         if (event.type === "content_block_delta" && event.delta.type === "text_delta" && event.delta.text) {
           options.onToken(event.delta.text);
+        } else if (event.type === "content_block_delta" && event.delta.type === "thinking_delta") {
+          options.onThinking?.();
         } else if (event.type === "message_start" && event.message.usage?.input_tokens !== undefined) {
           options.onUsage?.({ promptTokens: event.message.usage.input_tokens });
         } else if (event.type === "message_delta" && event.usage?.output_tokens !== undefined) {
@@ -238,36 +387,42 @@ async function streamOnce(config: BYOKConfig, options: StreamChatOptions, maxOut
     return;
   }
 
-  const openStream = (withReasoning: boolean) =>
-    client.client.chat.completions.create(
-      {
-        model: config.model,
-        ...openAIChatLimits(config.provider, config.model, maxOutputTokens, withReasoning),
-        messages: systemText
-          ? [{ role: "system" as const, content: systemText }, ...chatMessages]
-          : chatMessages,
-        stream: true,
-        stream_options: { include_usage: true },
-      },
-      { signal: options.signal },
-    );
+  const { wire } = BYOK_PROVIDERS[config.provider];
+  // Providers that already get extra room for thinking do not need it twice.
+  const room = wire.outputMultiplier > 1 || config.provider === "openai" ? 1 : thinkingRoom(options.thinking);
+  const messages = chatMessages.map(m => ({ role: m.role as "user" | "assistant", content: openAIContent(m) })) as OpenAI.Chat.Completions.ChatCompletionMessageParam[];
+  const asksToThink = Object.keys(thinkingFields(config.provider, options.thinking, config.model)).length > 0;
   let stream;
   try {
-    try {
-      stream = await openStream(true);
-    } catch (error) {
-      // If this model does not accept the thinking option, ask again without it.
-      if (!mayRetryWithoutReasoning(config, error)) throw error;
-      stream = await openStream(false);
-    }
+    stream = await sendAdapting(
+      config,
+      shape =>
+        client.client.chat.completions.create(
+          {
+            model: config.model,
+            ...openAIChatLimits(config.provider, config.model, maxOutputTokens * room, shape.optional, shape.lengthField),
+            messages: systemText ? [{ role: "system" as const, content: systemText }, ...messages] : messages,
+            stream: true as const,
+            ...(shape.optional && wire.streamUsage ? { stream_options: { include_usage: true } } : {}),
+            ...(shape.optional ? wire.extraBody : {}),
+            ...(shape.optional ? thinkingFields(config.provider, options.thinking, config.model) : {}),
+          },
+          { signal: options.signal },
+        ),
+      asksToThink,
+      options.onNotice,
+    );
   } catch (error) {
     if (refusesTokenLimit(error)) throw new TokenLimitRefused(error);
-    throw wrapProviderError(config, error);
+    throw wrapFileError(config, hasMedia, error);
   }
+  const reply = createThinkFilter(options.onToken);
   try {
     for await (const chunk of stream) {
-      const token = chunk.choices?.[0]?.delta?.content;
-      if (token) options.onToken(token);
+      const delta = chunk.choices?.[0]?.delta as { content?: unknown; reasoning_content?: unknown; reasoning?: unknown } | undefined;
+      if (delta?.reasoning_content || delta?.reasoning) options.onThinking?.();
+      const token = textOfContent(delta?.content);
+      if (token) reply.push(token);
       if (chunk.usage) {
         options.onUsage?.({
           promptTokens: chunk.usage.prompt_tokens ?? undefined,
@@ -275,6 +430,7 @@ async function streamOnce(config: BYOKConfig, options: StreamChatOptions, maxOut
         });
       }
     }
+    reply.end();
   } catch (error) {
     throw wrapProviderError(config, error);
   }
@@ -421,31 +577,22 @@ export async function executeWorkspaceAI(prompt: string, config: BYOKConfig): Pr
       .trim();
   } else {
     let response;
-    const planRequest = (withReasoning: boolean) =>
-      client.client.chat.completions.create(
-        {
+    try {
+      response = await sendAdapting(config, shape =>
+        client.client.chat.completions.create({
           model: config.model,
-          ...openAIChatLimits(config.provider, config.model, maxOutputTokens, withReasoning),
+          ...openAIChatLimits(config.provider, config.model, maxOutputTokens, shape.optional, shape.lengthField),
           messages: [
             { role: "system" as const, content: WORKSPACE_AI_SYSTEM_PROMPT },
             { role: "user" as const, content: prompt },
           ],
-        },
-        config.provider === "openrouter"
-          ? { headers: { "X-Title": "Folio Workspace Studio" } }
-          : {},
+          ...(shape.optional ? BYOK_PROVIDERS[config.provider].wire.extraBody : {}),
+        }),
       );
-    try {
-      try {
-        response = await planRequest(true);
-      } catch (error) {
-        if (!mayRetryWithoutReasoning(config, error)) throw error;
-        response = await planRequest(false);
-      }
     } catch (error) {
       throw wrapProviderError(config, error);
     }
-    raw = (response.choices?.[0]?.message?.content ?? "").trim();
+    raw = stripThinking(textOfContent(response.choices?.[0]?.message?.content)).trim();
   }
 
   if (!raw) {

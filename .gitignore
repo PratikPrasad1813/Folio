@@ -24,3 +24,7 @@ Thumbs.db
 
 # TypeScript incremental build cache
 *.tsbuildinfo
+next-env.d.ts
+
+# Local pre-launch audit notes (never commit to a public repo)
+AUDIT.md

@@ -13,7 +13,7 @@ import { ensureSchema } from "@/db/migrate";
 import { authRateLimits, folioAiKeys } from "@/db/schema";
 import { AIRequestError } from "@/lib/folio-ai/errors";
 import { cleanApiKey, apiKeyProblem, cleanModelId } from "@/lib/folio-ai/key-rules";
-import { BYOK_PROVIDERS, type BYOKProviderId } from "@/lib/folio-ai/provider-catalog";
+import { BYOK_PROVIDERS, isCloudProviderId, isLocalProviderId, type BYOKProviderId } from "@/lib/folio-ai/provider-catalog";
 import type { BYOKConfig } from "@/lib/folio-ai/byok-service";
 import { openSecret, sealSecret, vaultStatus, VaultUnavailableError } from "@/lib/secret-vault";
 
@@ -35,6 +35,18 @@ export interface KeyStatus {
 
 const LOCK_SALT = 71_077;
 
+/**
+ * The provider named in a request. The server only deals with providers it can
+ * reach: Ollama and LM Studio run on the person's own computer.
+ */
+export function cloudProvider(value: unknown, message: string): BYOKProviderId {
+  if (isCloudProviderId(value)) return value;
+  if (isLocalProviderId(value)) {
+    throw new AIRequestError(`${BYOK_PROVIDERS[value as BYOKProviderId].shortLabel} runs on your own computer, so it only works in the Folio desktop app as a local user.`, 400, "local_provider");
+  }
+  throw new AIRequestError(message, 400, "invalid_provider");
+}
+
 function contextFor(userId: string, provider: BYOKProviderId): string {
   return `${userId}:${provider}`;
 }
@@ -54,7 +66,8 @@ export async function getKeyStatus(userId: string): Promise<KeyStatus> {
   if (!vault.ready) return { vaultReady: false, vaultMessage: vault.message, active: null, keys: [] };
   await ensureSchema();
   const rows = await db.select().from(folioAiKeys).where(eq(folioAiKeys.userId, userId)).orderBy(desc(folioAiKeys.updatedAt));
-  const keys = rows.map(summarize);
+  // A provider this version does not know (saved by a newer Folio) is left alone and not shown.
+  const keys = rows.filter(row => isCloudProviderId(row.provider)).map(summarize);
   const active = keys.find(key => key.active) ?? null;
   return {
     vaultReady: true,
@@ -149,7 +162,7 @@ export async function loadAIKey(userId: string, provider?: BYOKProviderId): Prom
     .from(folioAiKeys)
     .where(provider ? and(eq(folioAiKeys.userId, userId), eq(folioAiKeys.provider, provider)) : and(eq(folioAiKeys.userId, userId), eq(folioAiKeys.active, true)))
     .limit(1);
-  if (!row) return null;
+  if (!row || !isCloudProviderId(row.provider)) return null;
   const rowProvider = row.provider as BYOKProviderId;
   const opened = openSecret(row.secretEnc, contextFor(userId, rowProvider));
   if (!opened) {

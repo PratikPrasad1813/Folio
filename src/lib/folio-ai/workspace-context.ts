@@ -52,7 +52,7 @@ export const WORKSPACE_CONTEXT_BUDGET_CHARACTERS = 28_000;
 const PRIORITY_RANK: Record<string, number> = { Urgent: 0, High: 1, Medium: 2, Low: 3, None: 4 };
 const quote = (text: string) => `“${text.replace(/\s+/g, " ").trim().slice(0, 120)}”`;
 
-function zoned(now: Date, timezone: string) {
+export function zonedClock(now: Date, timezone: string) {
   const safe = (() => { try { new Intl.DateTimeFormat("en-US", { timeZone: timezone }); return timezone; } catch { return "UTC"; } })();
   const parts = new Intl.DateTimeFormat("en-CA", { timeZone: safe, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(now);
   const part = (type: string) => parts.find(entry => entry.type === type)?.value ?? "";
@@ -61,7 +61,7 @@ function zoned(now: Date, timezone: string) {
   return { timezone: safe, date: `${part("year")}-${part("month")}-${part("day")}`, time: `${part("hour")}:${part("minute")}`, weekday, longDate };
 }
 
-function addDays(date: string, days: number): string {
+export function shiftDay(date: string, days: number): string {
   const next = new Date(`${date}T12:00:00Z`);
   next.setUTCDate(next.getUTCDate() + days);
   return next.toISOString().slice(0, 10);
@@ -90,7 +90,7 @@ function instantText(value: Date | string | null, timezone: string): string {
 }
 
 function render(input: ContextInput, limits: ContextLimits): string {
-  const clock = zoned(input.now, input.timezone);
+  const clock = zonedClock(input.now, input.timezone);
   const today = clock.date;
   const lines: string[] = [];
 
@@ -108,7 +108,7 @@ function render(input: ContextInput, limits: ContextLimits): string {
   const open = input.tasks.filter(task => !task.completed);
   const overdue = open.filter(task => task.dueDate && task.dueDate < today);
   const dueToday = open.filter(task => task.dueDate === today);
-  const weekAgo = addDays(today, -7);
+  const weekAgo = shiftDay(today, -7);
   const doneRecently = input.tasks
     .filter(task => task.completed && task.completedAt && instantText(task.completedAt, clock.timezone).slice(0, 10) >= weekAgo)
     .sort((a, b) => instantText(b.completedAt, clock.timezone).localeCompare(instantText(a.completedAt, clock.timezone)));
@@ -121,7 +121,7 @@ function render(input: ContextInput, limits: ContextLimits): string {
   // How busy the coming days are, so new work is spread out instead of piled on one day.
   const load: string[] = [];
   for (let offset = 0; offset < 8; offset++) {
-    const day = addDays(today, offset);
+    const day = shiftDay(today, offset);
     const count = open.filter(task => task.dueDate === day).length;
     const minutes = open.filter(task => task.dueDate === day).reduce((sum, task) => sum + (task.estimateMinutes ?? 0), 0);
     const events = input.calendar?.filter(event => (event.allDay ? (event.startDate ?? "") <= day && day < (event.endDate ?? event.startDate ?? "") : instantText(event.startAt, clock.timezone).slice(0, 10) === day)).length ?? 0;
@@ -153,7 +153,7 @@ function render(input: ContextInput, limits: ContextLimits): string {
   if (archivedProjects.length) lines.push(`Archived: ${archivedProjects.slice(0, 10).map(project => `[${project.id}] ${quote(project.name)}`).join(", ")}${archivedProjects.length > 10 ? "…" : ""}`);
 
   lines.push("", "## Open tasks (id · title · details). Overdue first, then by due date");
-  const bucket = (task: ContextTask) => (task.dueDate ? (task.dueDate < today ? 0 : task.dueDate === today ? 1 : task.dueDate <= addDays(today, 7) ? 2 : 3) : 4);
+  const bucket = (task: ContextTask) => (task.dueDate ? (task.dueDate < today ? 0 : task.dueDate === today ? 1 : task.dueDate <= shiftDay(today, 7) ? 2 : 3) : 4);
   const ordered = [...open].sort((a, b) =>
     bucket(a) - bucket(b)
     || (a.dueDate ?? "9999").localeCompare(b.dueDate ?? "9999")
@@ -221,43 +221,4 @@ export function formatWorkspaceContext(input: ContextInput, budget = WORKSPACE_C
     if (text.length <= budget) return text;
   }
   return `${text.slice(0, Math.max(0, budget - 40))}\n(…the rest of the workspace is not shown.)`;
-}
-
-/** Loads the person's workspace and writes it up. Never throws: if something cannot be read, that part is left out. */
-export async function buildWorkspaceContext(user: { id: string; name: string }, budget = WORKSPACE_CONTEXT_BUDGET_CHARACTERS): Promise<string> {
-  const [{ loadWorkspaceData }, { getOrCreatePreferences }] = await Promise.all([
-    import("@/lib/workspace-service"),
-    import("@/lib/reminder-processor"),
-  ]);
-  const workspace = await loadWorkspaceData(user.id);
-  const now = new Date();
-  const timezone = workspace.timezone || "UTC";
-  const today = zoned(now, timezone).date;
-
-  let calendar: ContextEvent[] | null = null;
-  try {
-    const { loadAccount, readEvents } = await import("@/lib/calendar-sync");
-    if (await loadAccount(user.id)) calendar = (await readEvents(user.id, today, addDays(today, 7))) as unknown as ContextEvent[];
-  } catch {
-    calendar = null;
-  }
-  let defaultReminderTiming: string | undefined;
-  try {
-    defaultReminderTiming = (await getOrCreatePreferences(user.id)).defaultReminderTiming;
-  } catch {
-    defaultReminderTiming = undefined;
-  }
-
-  return formatWorkspaceContext({
-    userName: (user.name || "").trim().split(/\s+/)[0] ?? "",
-    now,
-    timezone,
-    projects: workspace.projects as unknown as ContextProject[],
-    tasks: workspace.tasks as unknown as ContextTask[],
-    subtasks: workspace.subtasks as unknown as ContextSubtask[],
-    milestones: workspace.milestones as unknown as ContextMilestone[],
-    ideas: workspace.ideas as unknown as ContextIdea[],
-    calendar,
-    defaultReminderTiming,
-  }, budget);
 }

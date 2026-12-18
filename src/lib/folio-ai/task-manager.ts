@@ -3,6 +3,7 @@
 import { estimateTokenCount, FOLIO_AI_CONFIG } from "@/lib/folio-ai/config";
 import { extractActionPlan } from "@/lib/folio-ai/intent-pipeline";
 import type { AIProvider, ChatMessage } from "@/lib/folio-ai/provider";
+import type { ThinkingRequest } from "@/lib/folio-ai/model-info";
 import type {
   AIActionResult,
   AITaskRecord,
@@ -214,6 +215,8 @@ export interface StartAITaskOptions {
   modelId: string;
   provider: AIProvider;
   contextMessages: ChatMessage[];
+  /** How hard to think; left out for "Auto". */
+  thinking?: ThinkingRequest;
   resumeTask?: AITaskRecord | null;
   keepPartial?: boolean;
   onConversationCreated?: (conversation: AiConversation) => void;
@@ -457,6 +460,7 @@ async function runTaskLifecycle(
         flushToSnapshot();
       },
       Boolean(initialPartial),
+      options.thinking,
     );
 
     flushToSnapshot();

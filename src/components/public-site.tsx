@@ -35,10 +35,22 @@ import { Logo } from "@/components/ui";
 import { ThemeToggle, applyTheme, THEME_STORAGE_KEY } from "@/components/theme-toggle";
 import { GithubMark } from "@/components/auth-screen";
 import { EMAIL_FEATURES_ENABLED } from "@/lib/feature-flags";
+import { BYOK_PROVIDERS, CLOUD_PROVIDER_IDS, LOCAL_PROVIDER_IDS, type BYOKProviderId } from "@/lib/folio-ai/provider-catalog";
+import { CLOUD_PROVIDER_NAMES, LOCAL_PROVIDER_NAMES, joinWords } from "@/lib/folio-ai/provider-names";
+import { RELEASE_LABEL } from "@/lib/desktop-downloads";
 
 export const GITHUB_REPO_URL = "https://github.com/PratikPrasad1813/Folio";
 // The changelog is the one markdown file the repository keeps; the guides live in the in-app docs (/docs).
 const CHANGELOG_URL = `${GITHUB_REPO_URL}/blob/main/CHANGELOG.md`;
+
+/**
+ * Everything the page says about AI providers comes from the same list the app uses, so a new
+ * provider shows up here without anyone editing the copy.
+ */
+const CLOUD_PROVIDERS = CLOUD_PROVIDER_IDS.map((id) => BYOK_PROVIDERS[id]);
+const LOCAL_PROVIDERS = LOCAL_PROVIDER_IDS.map((id) => BYOK_PROVIDERS[id]);
+const FAMILIAR_BRANDS = joinWords(CLOUD_PROVIDERS.slice(0, 6).map((provider) => provider.brand));
+const SUGGESTED_PROVIDER = CLOUD_PROVIDERS.find((provider) => provider.recommendation);
 
 export const PUBLIC_NAV = [
   ["Product", "product"],
@@ -387,7 +399,7 @@ const SCREENS: ShowcaseScreen[] = [
     badge: "BRING YOUR OWN KEY",
     light: "folio-ai-light",
     dark: "folio-ai-dark",
-    description: "A thoughtful assistant running on your own Anthropic, OpenAI, OpenRouter, or Google AI Studio key, with reviewable workspace action plans. It follows your theme — paper by day, dusk by night.",
+    description: `A thoughtful assistant running on your own key from ${CLOUD_PROVIDERS.length} AI providers, such as ${FAMILIAR_BRANDS}, with reviewable workspace action plans. It follows your theme — paper by day, dusk by night.`,
   },
 ];
 
@@ -925,6 +937,86 @@ const WORKFLOW_CARDS = [
   },
 ];
 
+/** A provider's logo on a small white tile, so dark marks stay readable on any background. */
+function ProviderMark({ id, size }: { id: BYOKProviderId; size: number }) {
+  return (
+    <span className="fl-pw-logo" style={{ width: size, height: size }} aria-hidden="true">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={`/providers/${BYOK_PROVIDERS[id].logo}.svg`} alt="" width={size} height={size} loading="lazy" decoding="async" />
+    </span>
+  );
+}
+
+/** The company name under a brand ("Claude" / "Anthropic"), left out when the brand already says it. */
+function companyNote(id: BYOKProviderId) {
+  const { brand, shortLabel } = BYOK_PROVIDERS[id];
+  return shortLabel.toLowerCase().includes(brand.toLowerCase()) ? null : shortLabel;
+}
+
+/** Every AI provider Folio works with, by the names and logos people already know. */
+function ProviderWall() {
+  return (
+    <section className="fl-section fl-pw" id="ai-providers" aria-labelledby="providers-title">
+      <div className="fl-container">
+        <div className="fl-section-head">
+          <span className="fl-eyebrow">Bring your own AI</span>
+          <h2 className="fl-h2" id="providers-title">
+            The AI you already know. <em>Your key, your choice.</em>
+          </h2>
+          <p>
+            Folio AI works with {FAMILIAR_BRANDS} and more. Paste your own key in AI Settings and
+            you are ready. Folio does not charge for AI or limit it.
+          </p>
+        </div>
+        <ul className="fl-pw-grid" aria-label={`AI providers that work with Folio: ${CLOUD_PROVIDER_NAMES}`}>
+          {CLOUD_PROVIDERS.map((provider) => {
+            const company = companyNote(provider.id);
+            return (
+              <li key={provider.id} className={`fl-pw-tile${provider.recommendation ? " is-suggested" : ""}`}>
+                {provider.tag ? <span className="fl-pw-flag">{provider.tag}</span> : null}
+                <ProviderMark id={provider.id} size={44} />
+                <span className="fl-pw-name">
+                  {provider.brand}
+                  {company ? <small>{company}</small> : null}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+        {SUGGESTED_PROVIDER?.recommendation ? (
+          <div className="fl-pw-suggest">
+            <span className="fl-pw-suggest-title">
+              <Sparkles size={14} aria-hidden="true" />
+              Folio suggests {SUGGESTED_PROVIDER.shortLabel} to start
+            </span>
+            <ul>
+              {SUGGESTED_PROVIDER.recommendation.points.slice(0, 2).map((point) => (
+                <li key={point}>{point}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+        <p className="fl-pw-local">
+          <span className="fl-pw-local-logos" aria-hidden="true">
+            {LOCAL_PROVIDERS.map((provider) => (
+              <ProviderMark key={provider.id} id={provider.id} size={24} />
+            ))}
+          </span>
+          <span>
+            Using the desktop app? Folio AI can also run on {LOCAL_PROVIDER_NAMES} on your own
+            computer. It is completely optional.
+          </span>
+        </p>
+        <p className="fl-pw-legal">
+          All names and logos belong to their owners. Folio connects to these services with your
+          own key and is not affiliated with them, and they do not endorse Folio. Your messages go
+          to the provider you choose, under that provider&rsquo;s own privacy terms.
+        </p>
+      </div>
+    </section>
+  );
+}
+
 function WorkflowGrid() {
   return (
     <div className="fl-flow-grid">
@@ -946,7 +1038,7 @@ const FAQ = [
   ],
   [
     "What is Folio?",
-    "Folio is a personal workspace for your projects, tasks, schedule, and ideas. Built with Next.js 16, PostgreSQL, Drizzle ORM, and a bring-your-own-key AI engine (Anthropic, OpenAI, OpenRouter, or Google AI Studio), it brings big-picture calm and small-step momentum together into one distraction-free place.",
+    `Folio is a personal workspace for your projects, tasks, schedule, and ideas. Built with Next.js 16, PostgreSQL, Drizzle ORM, and a bring-your-own-key AI engine (${CLOUD_PROVIDER_NAMES}), it brings big-picture calm and small-step momentum together into one distraction-free place.`,
   ],
   [
     "Is Folio completely free to use?",
@@ -954,7 +1046,7 @@ const FAQ = [
   ],
   [
     "How does Folio AI protect my privacy?",
-    "Folio AI sends your messages and a snapshot of your workspace (projects, milestones, open tasks, ideas and, if you connected Google Calendar, the next week of events) to the AI provider you connect with your own API key (Anthropic, OpenAI, OpenRouter, or Google AI Studio). Conversation history and task progress are stored with your Folio account. Folio does not count or limit your AI use; your provider's own limits and billing apply. Your key is stored encrypted on Folio's server, is never sent back to your browser, and is used only for your own requests. Proposed workspace actions are shown for your review and nothing changes until you approve.",
+    `Folio AI sends your messages and a snapshot of your workspace (projects, milestones, open tasks, ideas and, if you connected Google Calendar, the next week of events) to the AI provider you connect with your own API key (${CLOUD_PROVIDER_NAMES}). That provider handles them under its own privacy terms, so read those before you choose. Conversation history and task progress are stored with your Folio account. Folio does not count or limit your AI use; your provider's own limits and billing apply. Your key is stored encrypted on Folio's server, is never sent back to your browser, and is used only for your own requests. Proposed workspace actions are shown for your review and nothing changes until you approve. If you use the desktop app as a Folio local user instead, your key stays in your computer's password store, your chats stay on your computer, and Folio's servers see none of it.`,
   ],
   [
     "How does Google Calendar integration work?",
@@ -973,8 +1065,12 @@ const FAQ = [
     "Folio runs on any Node.js host, such as Vercel or your own server, with a PostgreSQL database such as Neon. The code is free and open source under the Apache 2.0 licence at https://github.com/PratikPrasad1813/FOLIO, and the Docs have a step-by-step hosting chapter. Pull requests are welcome.",
   ],
   [
+    "Can I use Folio without an account?",
+    `Yes, in the desktop app. Choose "Folio local user" when you first open it, and your projects, tasks, ideas and AI chats stay on your computer only. The only time anything goes online is when you use Folio AI, and then it goes straight from your computer to the AI provider you picked, with your own key. You can add your work to a Folio account later if you want to sync with the web.`,
+  ],
+  [
     "Can I use Folio on mobile devices?",
-    "Yes. The public landing page, sign-in, onboarding, and workspace shells adapt responsively to mobile and tablet screens. Folio AI uses hosted inference through your own provider key, so it does not require WebGPU or local model downloads.",
+    `Yes. The public landing page, sign-in, onboarding, and workspace shells adapt responsively to mobile and tablet screens. Folio AI uses hosted inference through your own provider key, so it does not require WebGPU or model downloads. In the desktop app you can also choose to use ${LOCAL_PROVIDER_NAMES} on your own computer, which is completely optional.`,
   ],
 ];
 
@@ -1046,7 +1142,7 @@ export function LandingPage() {
                 <Sparkles size={11} />
                 Made in India
               </span>
-              <span>for the world · Folio 3.0 with BYOK AI</span>
+              <span>for the world · Folio {RELEASE_LABEL} with BYOK AI</span>
               <ArrowRight size={13} className="fl-badge-arrow" />
             </a>
             <h1 className="fl-h1" id="hero-title">
@@ -1096,6 +1192,9 @@ export function LandingPage() {
             </div>
           </div>
         </section>
+
+        {/* 2b. AI PROVIDERS */}
+        <ProviderWall />
 
         {/* 3. PRODUCT SHOWCASE */}
         <section className="fl-section" id="product" aria-label="Interactive product tour">
@@ -1396,10 +1495,15 @@ export function LandingPage() {
                     <li>Custom identity: name, presentation, and communication style.</li>
                   </ul>
                   <div className="fl-ai-providers">
-                    <span className="fl-prov"><i />Anthropic</span>
-                    <span className="fl-prov"><i />OpenAI</span>
-                    <span className="fl-prov"><i />OpenRouter</span>
-                    <span className="fl-prov"><i />Google AI Studio</span>
+                    {CLOUD_PROVIDERS.slice(0, 5).map((provider) => (
+                      <span className="fl-prov" key={provider.id}>
+                        <ProviderMark id={provider.id} size={18} />
+                        {provider.brand}
+                      </span>
+                    ))}
+                    <a className="fl-prov is-more" href="#ai-providers">
+                      + {CLOUD_PROVIDERS.length - 5} more
+                    </a>
                   </div>
                   <div className="fl-ai-ctas">
                     <Link href="/signup" className="fl-btn is-white">
@@ -1609,7 +1713,7 @@ export function LandingPage() {
                     <span className="fl-tech-icon"><Cpu size={16} /></span>
                     <span>
                       <strong>BYOK AI engine</strong>
-                      <span>Your own Anthropic, OpenAI, OpenRouter, or Google AI Studio key with streaming responses and no Folio usage limit</span>
+                      <span>{`Your own key from ${CLOUD_PROVIDERS.length} AI providers, with streaming responses, live model lists and no Folio usage limit`}</span>
                     </span>
                   </li>
                   <li>

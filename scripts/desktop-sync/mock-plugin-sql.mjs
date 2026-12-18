@@ -7,8 +7,8 @@ import { join } from "node:path";
 const pools = new Map();
 
 function toPositional(sql) {
-  // $1, $2, ... → ?, ?, ...
-  return sql.replace(/\$(\d+)/g, () => "?");
+  // $1, $2, ... → ?1, ?2, ... SQLite's numbered parameters bind by position and may repeat, like the real plugin's.
+  return sql.replace(/\$(\d+)/g, "?$1");
 }
 
 export default class MockPluginDatabase {

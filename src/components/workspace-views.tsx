@@ -99,8 +99,10 @@ export function SettingsPanel({
 
   async function save(event: FormEvent) { event.preventDefault(); setBusy(true); setError(""); setSaved(false); try { await onSave({ name, weeklyGoal: goal }); setSaved(true); } catch (err) { setError(err instanceof Error ? err.message : "Could not save your settings."); } finally { setBusy(false); } }
   function exportWorkspace() { const blob = new Blob([JSON.stringify({ exportedAt: new Date().toISOString(), ...data }, null, 2)], { type: "application/json" }); const url = URL.createObjectURL(blob); const link = document.createElement("a"); link.href = url; link.download = `folio-workspace-${dateKey()}.json`; link.click(); URL.revokeObjectURL(url); }
-  const providerLabel = data.user.provider === "google" ? "Google" : data.user.provider === "github" ? "GitHub" : data.user.provider === "demo" ? "Demo workspace" : "Email & password";
-  const signedInVia = data.user.provider === "google" ? "Google" : data.user.provider === "github" ? "GitHub" : data.user.provider === "demo" ? "a shared demo profile" : "email";
+  // A "Folio local user" (the desktop app used without an account): no email, no sync, no server-side reminders.
+  const local = data.user.provider === "local";
+  const providerLabel = local ? "Local user" : data.user.provider === "google" ? "Google" : data.user.provider === "github" ? "GitHub" : data.user.provider === "demo" ? "Demo workspace" : "Email & password";
+  const signedInVia = local ? "Folio on this computer only" : data.user.provider === "google" ? "Google" : data.user.provider === "github" ? "GitHub" : data.user.provider === "demo" ? "a shared demo profile" : "email";
   const integrations = <IntegrationsSection />;
   return (
     <div className="settings-layout">
@@ -109,10 +111,10 @@ export function SettingsPanel({
         <form onSubmit={save} className="settings-form">
           <section className="panel settings-card">
             <div className="settings-section-heading"><h2>A little about you</h2><p>Make your workspace feel like home.</p></div>
-            <div className="profile-preview"><Avatar name={name}/><div><strong>{name || "Your name"}</strong><span>{data.user.email}</span></div><span className="account-badge">{providerLabel}</span></div>
+            <div className="profile-preview"><Avatar name={name}/><div><strong>{name || "Your name"}</strong><span>{local ? "On this computer only" : data.user.email}</span></div><span className="account-badge">{providerLabel}</span></div>
             <label className="form-field"><span>Your name</span><input value={name} onChange={event => setName(event.target.value)} maxLength={80} required/></label>
-            <label className="form-field"><span>Email address</span><input value={data.user.email} disabled/></label>
-            <p className="field-hint">You’re using {signedInVia}. Your email is used only to keep your workspace private.</p>
+            {!local && <label className="form-field"><span>Email address</span><input value={data.user.email} disabled/></label>}
+            <p className="field-hint">{local ? "You’re using Folio on this computer only. There is no account or email, and nothing is sent to Folio’s servers." : `You’re using ${signedInVia}. Your email is used only to keep your workspace private.`}</p>
           </section>
           <section className="panel settings-card">
             <div className="settings-section-heading"><h2>Your pace. Your progress.</h2><p>Pick a weekly task goal that feels good, not overwhelming.</p></div>
@@ -121,18 +123,24 @@ export function SettingsPanel({
           {error && <div className="form-error" role="alert">{error}</div>}
           <div className="settings-actions"><button className="button primary settings-save" disabled={busy}>{busy ? <Spinner/> : <Check size={16}/>}Save changes</button>{saved && <span className="settings-saved"><Check size={13}/>Saved</span>}</div>
         </form>
-        {notifications && (
+        {local && (
+          <section className="panel settings-card">
+            <div className="settings-section-heading"><h2>Reminders &amp; Google Calendar</h2><p>These need a Folio account.</p></div>
+            <p className="field-hint">Reminders, notifications and Google Calendar are sent by Folio’s servers, so they are not available when Folio is used on this computer only. Sign in to an account any time to use them; your work on this computer can come with you.</p>
+          </section>
+        )}
+        {notifications && !local && (
           <NotificationSettingsSection
             controller={notifications}
             notify={notify ?? (() => {})}
           />
         )}
-        <div className="settings-aside is-integrations">{integrations}</div>
+        {!local && <div className="settings-aside is-integrations">{integrations}</div>}
         <DangerZoneSection user={data.user} notify={notify} />
       </div>
       <aside className="settings-aside">
         <section className="panel settings-card data-card"><span className="settings-data-icon"><Download size={23}/></span><h2>Your work belongs to you.</h2><p>Download your projects, tasks, ideas, and activity as a JSON file. Keep a little backup of everything you’re building.</p><button className="button secondary full-width" type="button" onClick={exportWorkspace}><Download size={15}/>Export workspace</button></section>
-        <section className="panel settings-card account-card"><LockIllustration/><h2>All your ideas. Just for you.</h2><p>Your workspace is private and securely linked to your account. Only you can see your projects, tasks, and ideas—and every change saves automatically.</p><button className="button secondary full-width" type="button" onClick={onSignOut}>Sign out<ArrowRight size={15}/></button><button className="text-link danger-text" style={{ marginTop: 12, justifyContent: "center" }} type="button" onClick={() => document.getElementById("danger-zone")?.scrollIntoView({ behavior: "smooth" })}>Danger zone: delete account…</button></section>
+        <section className="panel settings-card account-card"><LockIllustration/><h2>All your ideas. Just for you.</h2><p>{local ? "Everything is stored on this computer only, and every change saves automatically. Nothing is linked to an account or sent to Folio’s servers." : "Your workspace is private and securely linked to your account. Only you can see your projects, tasks, and ideas—and every change saves automatically."}</p><button className="button secondary full-width" type="button" onClick={onSignOut}>{local ? "Sign in to an account" : "Sign out"}<ArrowRight size={15}/></button><button className="text-link danger-text" style={{ marginTop: 12, justifyContent: "center" }} type="button" onClick={() => document.getElementById("danger-zone")?.scrollIntoView({ behavior: "smooth" })}>{local ? "Danger zone: delete my data…" : "Danger zone: delete account…"}</button></section>
       </aside>
     </div>
   );

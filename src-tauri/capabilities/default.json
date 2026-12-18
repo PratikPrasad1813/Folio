@@ -1,8 +1,10 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Production capabilities for the Folio desktop shell. The webview now loads the bundled local frontend (frontendDist ../out, url index.html), so its origin is the Tauri custom protocol (tauri://localhost on macOS/Linux, http://tauri.localhost on Windows) — covered by the `windows` match below with no remote URL grants. The SQL plugin powers the local-first SQLite mirror (folio.db).",
-  "windows": ["main"],
+  "description": "Production capabilities for the Folio desktop shell. The webview now loads the bundled local frontend (frontendDist ../out, url index.html), so its origin is the Tauri custom protocol (tauri://localhost on macOS/Linux, http://tauri.localhost on Windows) \u2014 covered by the `windows` match below with no remote URL grants. The SQL plugin powers the local-first SQLite mirror (folio.db). The HTTP plugin is used only by a local user's Folio AI and can reach nothing but the listed AI providers, the public model directory (models.dev) and the two offline AI apps on this computer.",
+  "windows": [
+    "main"
+  ],
   "permissions": [
     "core:default",
     "core:event:default",
@@ -11,6 +13,65 @@
     "sql:default",
     "sql:allow-load",
     "sql:allow-select",
-    "sql:allow-execute"
+    "sql:allow-execute",
+    {
+      "identifier": "http:default",
+      "allow": [
+        {
+          "url": "https://api.anthropic.com"
+        },
+        {
+          "url": "https://api.openai.com"
+        },
+        {
+          "url": "https://generativelanguage.googleapis.com"
+        },
+        {
+          "url": "https://openrouter.ai"
+        },
+        {
+          "url": "https://api.mistral.ai"
+        },
+        {
+          "url": "https://api.deepseek.com"
+        },
+        {
+          "url": "https://api.z.ai"
+        },
+        {
+          "url": "https://api.moonshot.ai"
+        },
+        {
+          "url": "https://dashscope-intl.aliyuncs.com"
+        },
+        {
+          "url": "https://api.minimax.io"
+        },
+        {
+          "url": "https://api.x.ai"
+        },
+        {
+          "url": "https://api.groq.com"
+        },
+        {
+          "url": "https://api.cohere.ai"
+        },
+        {
+          "url": "https://api.cohere.com"
+        },
+        {
+          "url": "https://api.sarvam.ai"
+        },
+        {
+          "url": "https://models.dev"
+        },
+        {
+          "url": "http://localhost:11434"
+        },
+        {
+          "url": "http://localhost:1234"
+        }
+      ]
+    }
   ]
 }

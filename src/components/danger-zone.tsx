@@ -13,13 +13,19 @@ import {
 } from "lucide-react";
 import type { User } from "@/lib/types";
 import { Modal, Spinner } from "@/components/ui";
+import { desktopSignOut } from "@/lib/desktop/auth-store";
 
 interface DangerZoneProps {
   user: User;
   notify?: (message: string, tone?: "success" | "error") => void;
 }
 
-export function DangerZoneSection({ user, notify }: DangerZoneProps) {
+/** Deleting an account (website, or the desktop app signed in to an account) or, for a local user, the data on this computer. */
+export function DangerZoneSection(props: DangerZoneProps) {
+  return props.user.provider === "local" ? <LocalDangerZone notify={props.notify} /> : <AccountDangerZone {...props} />;
+}
+
+function AccountDangerZone({ user, notify }: DangerZoneProps) {
   const [modalOpen, setModalOpen] = useState(false);
 
   return (
@@ -271,5 +277,89 @@ export function DeleteAccountModal({ user, onClose, notify }: DeleteAccountModal
         </form>
       </div>
     </Modal>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Folio local user: delete what Folio kept on this computer           */
+/* ------------------------------------------------------------------ */
+
+const LOCAL_CONFIRMATION = "delete my data";
+
+function LocalDangerZone({ notify }: { notify?: (message: string, tone?: "success" | "error") => void }) {
+  const [open, setOpen] = useState(false);
+  const [confirmation, setConfirmation] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const matched = confirmation.trim().toLowerCase() === LOCAL_CONFIRMATION;
+
+  async function remove(event: FormEvent) {
+    event.preventDefault();
+    if (!matched || busy) return;
+    setBusy(true); setError("");
+    try {
+      const response = await fetch("/api/account", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ confirmation: confirmation.trim() }) });
+      const data = (await response.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+      if (!response.ok || !data.ok) throw new Error(data.error || "Folio could not delete your data. Nothing was changed. Please try again.");
+      // The data is gone; leave local mode so the sign-in screen opens.
+      await desktopSignOut();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Folio could not delete your data. Please try again.";
+      setError(message);
+      notify?.(message, "error");
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="panel settings-card danger-zone-card" id="danger-zone">
+      <div className="danger-zone-header">
+        <div className="danger-zone-title-wrap">
+          <span className="danger-zone-badge"><Flame size={12} />DANGER ZONE</span>
+          <h2>Delete my data on this computer</h2>
+          <p>Permanently delete everything Folio saved on this computer: projects, tasks, ideas, Folio AI chats and your saved AI keys.</p>
+        </div>
+      </div>
+      <div className="danger-zone-body">
+        <div className="danger-zone-desc">
+          <strong>There is no recovery or undo.</strong>
+          <span>Your data exists only on this computer, so Folio has no copy to restore. Uninstalling Folio keeps it unless you tick “Delete the application data”, and saved AI keys stay in your computer’s password store either way. Use this button to remove all of it.</span>
+        </div>
+        <button type="button" className="button danger danger-zone-btn" id="delete-account-button" onClick={() => setOpen(true)}>
+          <Trash2 size={15} />Delete my data…
+        </button>
+      </div>
+      {open && (
+        <Modal title="Delete my data on this computer" subtitle="This is immediate and cannot be undone." onClose={() => { if (!busy) setOpen(false); }} className="delete-account-modal">
+          <div className="delete-modal-content">
+            <div className="delete-warning-banner" role="alert">
+              <ShieldAlert size={20} className="warning-icon" />
+              <div>
+                <strong>Everything stored here will be erased</strong>
+                <p>Your projects, tasks, ideas, AI chats and saved AI keys are removed from this computer for good.</p>
+              </div>
+            </div>
+            <form onSubmit={remove} className="delete-modal-form" noValidate>
+              <div className="form-field">
+                <label htmlFor="delete-local-confirm">
+                  <Mail size={13} />
+                  <span>Confirm by typing the words below</span>
+                  <em>Type <strong>{LOCAL_CONFIRMATION}</strong></em>
+                </label>
+                <input id="delete-local-confirm" name="confirmation" type="text" value={confirmation} onChange={event => setConfirmation(event.target.value)} placeholder={LOCAL_CONFIRMATION} autoComplete="off" disabled={busy} required />
+                {confirmation.length > 0 && <small className={`confirm-match-hint ${matched ? "is-matched" : ""}`}>{matched ? "✓ Confirmation matches" : "Does not match yet"}</small>}
+              </div>
+              {error && <div className="form-error delete-error-banner" role="alert"><AlertTriangle size={15} /><span>{error}</span></div>}
+              <div className="modal-footer delete-modal-footer">
+                <button type="button" className="button secondary" disabled={busy} onClick={() => setOpen(false)}>Keep my data</button>
+                <button type="submit" className="button danger delete-confirm-btn" disabled={!matched || busy}>
+                  {busy ? <><Spinner size={14} /><span>Deleting…</span></> : <><Trash2 size={15} /><span>Permanently delete my data</span></>}
+                </button>
+              </div>
+            </form>
+          </div>
+        </Modal>
+      )}
+    </section>
   );
 }
