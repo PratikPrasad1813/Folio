@@ -1,8 +1,13 @@
 // Fails if .vercelignore would hide any file the website needs from a Vercel deploy.
 // Only the desktop shell (src-tauri/), the desktop installer helpers (desktop/), GitHub's own
 // settings (.github/) and .zip files may be left out of the upload.
+//
+// Only .vercelignore is judged. A file that .gitignore also lists (for example next-env.d.ts, which some
+// people ignore) must not fail this check, because .gitignore is not what Vercel reads.
 import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 if (!existsSync(".vercelignore")) {
   console.log("No .vercelignore, so nothing is hidden from Vercel.");
@@ -10,9 +15,16 @@ if (!existsSync(".vercelignore")) {
 }
 
 const tracked = execFileSync("git", ["ls-files", "-z"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }).split("\0").filter(Boolean);
+
+// Ask git which tracked files the rules in .vercelignore match, in an empty scratch repository whose only
+// ignore file is a copy of .vercelignore. That way no other ignore file (such as this repository's .gitignore)
+// can add matches of its own.
 let output = "";
+const scratch = mkdtempSync(join(tmpdir(), "folio-vercelignore-"));
 try {
-  output = execFileSync("git", ["-c", "core.excludesFile=.vercelignore", "check-ignore", "--no-index", "--stdin", "-z"], {
+  execFileSync("git", ["init", "-q", scratch], { stdio: "ignore" });
+  copyFileSync(".vercelignore", join(scratch, ".gitignore"));
+  output = execFileSync("git", ["-C", scratch, "check-ignore", "--no-index", "--stdin", "-z"], {
     input: tracked.join("\0"),
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
@@ -20,6 +32,8 @@ try {
 } catch (error) {
   // git exits with 1 when nothing at all is ignored; that is fine.
   if (error.status !== 1) throw error;
+} finally {
+  rmSync(scratch, { recursive: true, force: true });
 }
 
 const allowed = (file) => file.startsWith("src-tauri/") || file.startsWith("desktop/") || file.startsWith(".github/") || file.endsWith(".zip");

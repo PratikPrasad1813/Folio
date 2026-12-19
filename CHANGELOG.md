@@ -3,6 +3,19 @@
 Folio versions follow `V<major>.<minor>`: every release bumps the minor number (V1.1 → V1.2 → V1.3 …) and a major release moves to the next whole number (V2).
 The version lives in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, `package.json` and `src/lib/desktop-downloads.ts` (installer file names).
 
+## V3.1.1 — 2026-12-19
+
+A small follow-up to V3.1: a failing GitHub check is fixed and the AI providers on the landing page now move.
+
+### Fixed
+- **The "Check the Vercel ignore file and the desktop settings" step in GitHub's CI no longer fails by mistake.** It judged files by `.gitignore` as well as `.vercelignore`, so a file that your own `.gitignore` lists (such as `next-env.d.ts`) but that is also in the repository was reported as "hidden from Vercel". The check now looks only at `.vercelignore`, the file Vercel actually reads, and still fails if `.vercelignore` would really hide something the website needs.
+
+- **Landing page header on tablets.** Between about 1020 and 1140 pixels wide (an iPad held sideways, a small laptop window) the menu links, Sign in and Star buttons ran off the right edge of the screen and the page scrolled sideways. The header now switches to the menu button below 1160 pixels, the menu links never wrap onto two lines, and on phones and tablets the buttons sit at the right-hand edge instead of next to the logo. Checked at 18 widths from 320 to 2560 pixels: no sideways scrolling anywhere.
+
+### Changed
+- **Landing page: the AI providers are now one moving row.** It slides slowly and stops while the pointer is over it, while a finger is on it and while someone tabs through it. There is also a Pause button. Each logo opens that provider's own website in a new tab. On laptops and larger screens a few logos also float gently in the empty space beside the text; phones and small tablets keep the clean row without them. With "reduce motion" switched on in the device settings nothing moves and the row can be scrolled by hand.
+- Each provider in the catalog now has a `website` address (checked by a unit test), which the landing page uses for the links.
+
 ## V3.1 — 2026-12-18
 
 The "world class AI" release. Folio AI now works with fourteen AI providers (including Sarvam AI, made in India), lists each provider's current models by itself, offers attachments and thinking levels only where a model really has them, and has a new full-height panel inside the workspace. The desktop app can be used without any account ("Folio local user"), with everything kept on your computer. The landing page shows every provider's logo and was polished for phones and tablets. Installers and the website are version `3.1.0`. This version adds one database migration (`0016_byok_more_providers`); it runs by itself on the first request.

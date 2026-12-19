@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type FocusEvent } from "react";
 import {
   ArrowRight,
   ArrowUpRight,
@@ -23,6 +23,8 @@ import {
   Lock,
   Menu,
   Moon,
+  Pause,
+  Play,
   ShieldCheck,
   Sparkles,
   SquareCheckBig,
@@ -953,11 +955,128 @@ function companyNote(id: BYOKProviderId) {
   return shortLabel.toLowerCase().includes(brand.toLowerCase()) ? null : shortLabel;
 }
 
+/**
+ * Where the floating logos drift, around the heading and below the row. They are only drawn where the screen
+ * has room beside the text (see landing.css); phones and small tablets never show them. "wide" ones need a bigger screen.
+ */
+const FLOAT_SPOTS: { edge: "top" | "bottom"; side: "left" | "right"; x: number; y: number; size: number; delay: number; seconds: number; wide?: boolean }[] = [
+  { edge: "top", side: "left", x: 4, y: 40, size: 58, delay: -1, seconds: 9 },
+  { edge: "top", side: "right", x: 5, y: 66, size: 52, delay: -4, seconds: 11 },
+  { edge: "top", side: "left", x: 12, y: 210, size: 46, delay: -6, seconds: 10, wide: true },
+  { edge: "top", side: "right", x: 13, y: 24, size: 44, delay: -2, seconds: 12, wide: true },
+  { edge: "top", side: "right", x: 3, y: 210, size: 50, delay: -7, seconds: 10 },
+  { edge: "bottom", side: "left", x: 5, y: 70, size: 50, delay: -3, seconds: 12 },
+  { edge: "bottom", side: "right", x: 7, y: 120, size: 56, delay: -5, seconds: 9 },
+  { edge: "bottom", side: "left", x: 14, y: 190, size: 42, delay: -8, seconds: 11, wide: true },
+];
+
+/** One logo of each spot, picked evenly across the provider list so the floating ones are not all neighbours. */
+function floatingProviders() {
+  return FLOAT_SPOTS.map((_, index) => CLOUD_PROVIDERS[Math.floor((index * CLOUD_PROVIDERS.length) / FLOAT_SPOTS.length)]);
+}
+
+/** Decorative only: the logos that are also in the row, floating where the page has empty space. */
+function FloatingLogos() {
+  const providers = floatingProviders();
+  return (
+    <div className="fl-pw-floaters" aria-hidden="true">
+      {FLOAT_SPOTS.map((spot, index) => (
+        <span
+          key={`${spot.edge}-${spot.side}-${spot.x}-${spot.y}`}
+          className={`fl-pw-float${spot.wide ? " is-wide" : ""}`}
+          style={{
+            [spot.side]: `${spot.x}%`,
+            [spot.edge]: `${spot.y}px`,
+            "--pw-float-size": `${spot.size}px`,
+            "--pw-float-delay": `${spot.delay}s`,
+            "--pw-float-seconds": `${spot.seconds}s`,
+          } as CSSProperties}
+        >
+          <ProviderMark id={providers[index].id} size={spot.size} />
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Every provider in one row that keeps moving. It stops while the mouse is over it, while a finger is on it and
+ * while someone is tabbing through it, and it has a Pause button for everyone else. Each logo opens the company's
+ * own website in a new tab. The row is written twice so it can loop without a jump; the copy is hidden from
+ * screen readers and the Tab key.
+ */
+function ProviderRow() {
+  const [paused, setPaused] = useState(false);
+  const [byKeyboard, setByKeyboard] = useState(false);
+
+  function handleFocus(event: FocusEvent<HTMLDivElement>) {
+    const link = event.target;
+    if (!(link instanceof HTMLElement) || !link.matches(":focus-visible")) return;
+    // Someone is tabbing through the row: hold it still and let them scroll it by hand.
+    setByKeyboard(true);
+    requestAnimationFrame(() => link.scrollIntoView({ block: "nearest", inline: "nearest" }));
+  }
+  function handleBlur(event: FocusEvent<HTMLDivElement>) {
+    if (!event.currentTarget.contains(event.relatedTarget)) setByKeyboard(false);
+  }
+
+  return (
+    <div className={`fl-pw-row${paused ? " is-paused" : ""}${byKeyboard ? " is-keyboard" : ""}`}>
+      <div className="fl-pw-marquee" onFocus={handleFocus} onBlur={handleBlur}>
+        <div className="fl-pw-track">
+          {[0, 1].map((copy) => (
+            <ul
+              key={copy}
+              className="fl-pw-lane"
+              role="list"
+              aria-label={copy === 0 ? `AI providers that work with Folio: ${CLOUD_PROVIDER_NAMES}` : undefined}
+              aria-hidden={copy === 1 ? true : undefined}
+            >
+              {CLOUD_PROVIDERS.map((provider) => {
+                const company = companyNote(provider.id);
+                return (
+                  <li key={provider.id}>
+                    <a
+                      className={`fl-pw-item${provider.recommendation ? " is-suggested" : ""}`}
+                      href={provider.website}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      tabIndex={copy === 1 ? -1 : undefined}
+                      title={`Visit ${provider.shortLabel}`}
+                      aria-label={`${provider.label}, opens the ${provider.shortLabel} website in a new tab`}
+                    >
+                      {provider.tag ? <span className="fl-pw-flag">{provider.tag}</span> : null}
+                      <ProviderMark id={provider.id} size={44} />
+                      <span className="fl-pw-name">
+                        {provider.brand}
+                        {company ? <small>{company}</small> : null}
+                      </span>
+                      <ArrowUpRight className="fl-pw-go" size={14} aria-hidden="true" />
+                    </a>
+                  </li>
+                );
+              })}
+            </ul>
+          ))}
+        </div>
+      </div>
+      <div className="fl-pw-controls">
+        <span>Select a logo to visit that provider’s website.</span>
+        <button type="button" className="fl-pw-pause" aria-pressed={paused} onClick={() => setPaused((value) => !value)}>
+          {paused ? <Play size={13} aria-hidden="true" /> : <Pause size={13} aria-hidden="true" />}
+          {paused ? "Play" : "Pause"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 /** Every AI provider Folio works with, by the names and logos people already know. */
 function ProviderWall() {
   return (
     <section className="fl-section fl-pw" id="ai-providers" aria-labelledby="providers-title">
-      <div className="fl-container">
+      <FloatingLogos />
+      <div className="fl-container fl-pw-head">
         <div className="fl-section-head">
           <span className="fl-eyebrow">Bring your own AI</span>
           <h2 className="fl-h2" id="providers-title">
@@ -968,21 +1087,9 @@ function ProviderWall() {
             you are ready. Folio does not charge for AI or limit it.
           </p>
         </div>
-        <ul className="fl-pw-grid" aria-label={`AI providers that work with Folio: ${CLOUD_PROVIDER_NAMES}`}>
-          {CLOUD_PROVIDERS.map((provider) => {
-            const company = companyNote(provider.id);
-            return (
-              <li key={provider.id} className={`fl-pw-tile${provider.recommendation ? " is-suggested" : ""}`}>
-                {provider.tag ? <span className="fl-pw-flag">{provider.tag}</span> : null}
-                <ProviderMark id={provider.id} size={44} />
-                <span className="fl-pw-name">
-                  {provider.brand}
-                  {company ? <small>{company}</small> : null}
-                </span>
-              </li>
-            );
-          })}
-        </ul>
+      </div>
+      <ProviderRow />
+      <div className="fl-container">
         {SUGGESTED_PROVIDER?.recommendation ? (
           <div className="fl-pw-suggest">
             <span className="fl-pw-suggest-title">

@@ -20,6 +20,9 @@ test("every provider is complete and has its logo", () => {
     assert.ok(meta.label && meta.shortLabel && meta.brand && meta.keyHint && meta.keyLabel, `${id} is missing a name or hint`);
     assert.ok(existsSync(resolve(`public/providers/${meta.logo}.svg`)), `${id} has no logo file`);
     assert.equal(new URL(meta.keyUrl).protocol, "https:", `${id} key page must be https`);
+    const site = new URL(meta.website);
+    assert.equal(site.protocol, "https:", `${id} website must be https`);
+    assert.ok(!site.username && !site.password, `${id} website must not carry a login`);
   }
 });
 

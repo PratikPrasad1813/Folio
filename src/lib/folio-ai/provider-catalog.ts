@@ -84,6 +84,8 @@ export interface BYOKProviderMeta {
   models: { id: string; label: string }[];
   /** Where to get a key (or, for offline apps, where to download the app). */
   keyUrl: string;
+  /** The company's own website. The logos on the landing page lead here. */
+  website: string;
   keyLabel: string;
   keyHint: string;
   /** Runs on the person's own computer: needs no key, and only the desktop app can reach it. */
@@ -130,6 +132,7 @@ export const BYOK_PROVIDERS: Record<BYOKProviderId, BYOKProviderMeta> = {
       { id: "claude-opus-5-5", label: "Claude Opus 5.5 — most capable" },
     ],
     keyUrl: "https://console.anthropic.com/settings/keys",
+    website: "https://www.anthropic.com",
     keyLabel: "console.anthropic.com",
     keyHint: "Starts with sk-ant-…",
     wire: {
@@ -157,6 +160,7 @@ export const BYOK_PROVIDERS: Record<BYOKProviderId, BYOKProviderMeta> = {
       { id: "gpt-6.2-sol", label: "GPT-6.2 Sol — most capable" },
     ],
     keyUrl: "https://platform.openai.com/api-keys",
+    website: "https://openai.com",
     keyLabel: "platform.openai.com",
     keyHint: "Starts with sk-…",
     wire: {
@@ -186,6 +190,7 @@ export const BYOK_PROVIDERS: Record<BYOKProviderId, BYOKProviderMeta> = {
       { id: "gemini-3.1-pro-preview", label: "Gemini 3.1 Pro — advanced reasoning (preview)" },
     ],
     keyUrl: "https://aistudio.google.com/apikey",
+    website: "https://ai.google.dev",
     keyLabel: "aistudio.google.com",
     keyHint: "Starts with AIza…",
     wire: {
@@ -226,6 +231,7 @@ export const BYOK_PROVIDERS: Record<BYOKProviderId, BYOKProviderMeta> = {
       { id: "sarvam-105b-conversations", label: "Sarvam 105B Conversations" },
     ],
     keyUrl: "https://indus.sarvam.ai/key-management",
+    website: "https://www.sarvam.ai",
     keyLabel: "indus.sarvam.ai",
     keyHint: "From your Sarvam dashboard",
     wire: {
@@ -253,6 +259,7 @@ export const BYOK_PROVIDERS: Record<BYOKProviderId, BYOKProviderMeta> = {
       { id: "openai/gpt-6.2-sol", label: "OpenAI GPT-6.2 Sol" },
     ],
     keyUrl: "https://openrouter.ai/keys",
+    website: "https://openrouter.ai",
     keyLabel: "openrouter.ai/keys",
     keyHint: "Starts with sk-or-…",
     wire: {
@@ -281,6 +288,7 @@ export const BYOK_PROVIDERS: Record<BYOKProviderId, BYOKProviderMeta> = {
       { id: "mistral-large-4", label: "Mistral Large 4 — most capable" },
     ],
     keyUrl: "https://console.mistral.ai/api-keys",
+    website: "https://mistral.ai",
     keyLabel: "console.mistral.ai",
     keyHint: "From your Mistral console",
     wire: {
@@ -307,6 +315,7 @@ export const BYOK_PROVIDERS: Record<BYOKProviderId, BYOKProviderMeta> = {
       { id: "deepseek-v4-pro", label: "DeepSeek V4 Pro — most capable" },
     ],
     keyUrl: "https://platform.deepseek.com/api_keys",
+    website: "https://www.deepseek.com",
     keyLabel: "platform.deepseek.com",
     keyHint: "Starts with sk-…",
     wire: {
@@ -335,6 +344,7 @@ export const BYOK_PROVIDERS: Record<BYOKProviderId, BYOKProviderMeta> = {
       { id: "glm-4.7-flash", label: "GLM-4.7 Flash — free tier" },
     ],
     keyUrl: "https://z.ai/manage-apikey/apikey-list",
+    website: "https://z.ai",
     keyLabel: "z.ai",
     keyHint: "From your z.ai account",
     authHint: "Use a key made on z.ai (keys from the Chinese site bigmodel.cn do not work here).",
@@ -364,6 +374,7 @@ export const BYOK_PROVIDERS: Record<BYOKProviderId, BYOKProviderMeta> = {
       { id: "kimi-k3", label: "Kimi K3" },
     ],
     keyUrl: "https://platform.kimi.ai/console/api-keys",
+    website: "https://www.kimi.com",
     keyLabel: "platform.kimi.ai",
     keyHint: "Starts with sk-…",
     authHint: "Use a key from the international Kimi platform (keys from the China platform do not work here).",
@@ -393,6 +404,7 @@ export const BYOK_PROVIDERS: Record<BYOKProviderId, BYOKProviderMeta> = {
       { id: "qwen4-max", label: "Qwen 4 Max — most capable" },
     ],
     keyUrl: "https://modelstudio.console.alibabacloud.com/?tab=model#/api-key",
+    website: "https://www.alibabacloud.com/en/solutions/generative-ai/qwen",
     keyLabel: "Alibaba Cloud Model Studio",
     keyHint: "Starts with sk-…",
     authHint: "Qwen keys only work in the region they were made in. Folio uses the international (Singapore) region.",
@@ -420,6 +432,7 @@ export const BYOK_PROVIDERS: Record<BYOKProviderId, BYOKProviderMeta> = {
       { id: "MiniMax-M3.1-Flash", label: "MiniMax M3.1 Flash — fastest" },
     ],
     keyUrl: "https://platform.minimax.io/user-center/basic-information/interface-key",
+    website: "https://www.minimax.io",
     keyLabel: "platform.minimax.io",
     keyHint: "From your MiniMax account",
     authHint: "Use a key from platform.minimax.io (keys from the China platform do not work here).",
@@ -446,6 +459,7 @@ export const BYOK_PROVIDERS: Record<BYOKProviderId, BYOKProviderMeta> = {
     defaultModel: "grok-4.7",
     models: [{ id: "grok-4.7", label: "Grok 4.7" }],
     keyUrl: "https://console.x.ai",
+    website: "https://x.ai",
     keyLabel: "console.x.ai",
     keyHint: "Starts with xai-…",
     wire: {
@@ -474,6 +488,7 @@ export const BYOK_PROVIDERS: Record<BYOKProviderId, BYOKProviderMeta> = {
       { id: "llama-3.1-8b-instant", label: "Llama 3.1 8B — fastest" },
     ],
     keyUrl: "https://console.groq.com/keys",
+    website: "https://groq.com",
     keyLabel: "console.groq.com",
     keyHint: "Starts with gsk_…",
     wire: {
@@ -501,6 +516,7 @@ export const BYOK_PROVIDERS: Record<BYOKProviderId, BYOKProviderMeta> = {
       { id: "command-a-03-2025", label: "Command A" },
     ],
     keyUrl: "https://dashboard.cohere.com/api-keys",
+    website: "https://cohere.com",
     keyLabel: "dashboard.cohere.com",
     keyHint: "From your Cohere dashboard",
     wire: {
@@ -525,6 +541,7 @@ export const BYOK_PROVIDERS: Record<BYOKProviderId, BYOKProviderMeta> = {
     defaultModel: "",
     models: [],
     keyUrl: "https://ollama.com/download",
+    website: "https://ollama.com",
     keyLabel: "ollama.com/download",
     keyHint: "No key needed",
     local: true,
@@ -548,6 +565,7 @@ export const BYOK_PROVIDERS: Record<BYOKProviderId, BYOKProviderMeta> = {
     defaultModel: "",
     models: [],
     keyUrl: "https://lmstudio.ai",
+    website: "https://lmstudio.ai",
     keyLabel: "lmstudio.ai",
     keyHint: "No key needed",
     local: true,

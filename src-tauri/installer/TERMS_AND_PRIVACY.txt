@@ -1,5 +1,5 @@
 ================================================================================
-FOLIO DESKTOP WORKSPACE (V3.1 / 3.1.0)
+FOLIO DESKTOP WORKSPACE (V3.1.1 / 3.1.1)
 END USER LICENSE AGREEMENT, TERMS OF SERVICE & PRIVACY POLICY
 ================================================================================
 Effective Date: December 18, 2026
@@ -68,7 +68,7 @@ C. LOCAL SQLITE STORAGE, OFFLINE MODE & SYNC CONFLICT EXCEPTIONS
    Offline desktop edits do not update server reminder timers automatically.
 
 D. UNSIGNED INSTALLERS, OS SECURITY WARNINGS & EXIT WATCHDOG
-1. UNSIGNED BINARY EXCEPTION: V3.1 desktop installers (.exe, .msi, .dmg, .deb,
+1. UNSIGNED BINARY EXCEPTION: V3.1.1 desktop installers (.exe, .msi, .dmg, .deb,
    .AppImage) are NOT commercially code-signed or Apple-notarized. Windows
    SmartScreen, macOS Gatekeeper, or antivirus software (e.g., McAfee, Norton,
    Windows Defender) may show publisher warnings or block/quarantine files. You
