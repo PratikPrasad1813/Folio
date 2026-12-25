@@ -21,6 +21,8 @@ interface ComposerProps {
   info: ModelInfo | null;
   thinking: ThinkingLevel | null;
   modelPicker: ReactNode;
+  /** The desktop app reads the words out of a PDF for a model that cannot open PDF files. */
+  pdfAsText?: boolean;
   onDraft: (value: string) => void;
   onSend: () => void;
   onStop: () => void;
@@ -116,7 +118,7 @@ export function Composer(props: ComposerProps) {
             {close => <>
               <MenuLabel>Attach</MenuLabel>
               {info?.images && <MenuItem icon={<ImageIcon size={14} />} onSelect={() => { close(); choose("image"); }}>Picture</MenuItem>}
-              {info?.pdf && <MenuItem icon={<FileText size={14} />} onSelect={() => { close(); choose("pdf"); }}>PDF document</MenuItem>}
+              {(info?.pdf || props.pdfAsText) && <MenuItem icon={<FileText size={14} />} onSelect={() => { close(); choose("pdf"); }}>{info?.pdf ? "PDF document" : "PDF document (words only)"}</MenuItem>}
               {info?.audio && <MenuItem icon={<AudioLines size={14} />} onSelect={() => { close(); choose("audio"); }}>Sound clip</MenuItem>}
               <MenuItem icon={<FileText size={14} />} onSelect={() => { close(); choose("text"); }}>Text or code file</MenuItem>
               {!takesPictures && <MenuLabel>This model reads text only</MenuLabel>}

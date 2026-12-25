@@ -12,6 +12,8 @@ import { buildWorkspaceContext } from "@/lib/folio-ai/workspace-context-server";
 import { getAIPreferences } from "@/lib/folio-ai/preferences";
 import { prepareReplyMessages, readConversation } from "@/lib/folio-ai/reply-input";
 import { readThinking } from "@/lib/folio-ai/model-info";
+import { loadSearchConfig } from "@/lib/folio-ai/search-key-store";
+import { runSearchForModel } from "@/lib/folio-ai/web-search";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -80,16 +82,20 @@ async function handlePOST(request: Request) {
     }
 
     // What Folio AI knows: how to do its job, and the person's workspace as it is right now.
+    // The name, presentation and style the person chose for their assistant, and what it may do with their calendar.
+    // If they cannot be read, the defaults are used, and the calendar stays closed.
+    const preferences = await getAIPreferences(user.id).then(result => result.preferences).catch(() => undefined);
+    const calendar = preferences?.calendarAccess ?? "off";
     let snapshot: string;
     try {
-      snapshot = `## Workspace snapshot (read at ${new Date().toISOString()})\n${await buildWorkspaceContext(user)}`;
+      snapshot = `## Workspace snapshot (read at ${new Date().toISOString()})\n${await buildWorkspaceContext(user, undefined, calendar)}`;
     } catch (error) {
       console.warn("[folio-ai] could not read the workspace for the snapshot:", error instanceof Error ? error.message : error);
       snapshot = SNAPSHOT_UNAVAILABLE;
     }
-    // The name, presentation and style the person chose for their assistant. If they cannot be read, the defaults are used.
-    const preferences = await getAIPreferences(user.id).then(result => result.preferences).catch(() => undefined);
-    const messages = prepareReplyMessages(history, `${buildOperatingManual(preferences)}\n\n${snapshot}`);
+    // The person's own search key, when they saved one: then Folio AI may look things up on the web.
+    const searchConfig = await loadSearchConfig(user.id);
+    const messages = prepareReplyMessages(history, `${buildOperatingManual(preferences, { search: searchConfig !== null, calendar })}\n\n${snapshot}`);
 
     const controller = new AbortController();
     const abortUpstream = () => controller.abort(request.signal.reason);
@@ -113,7 +119,10 @@ async function handlePOST(request: Request) {
         checkIn();
         const keepAlive = setInterval(checkIn, FOLIO_AI_CONFIG.serverHeartbeatIntervalMilliseconds);
         try {
-          await runReply({ config, messages, thinking, resuming, controller, firstTokenTimeoutMs: FIRST_TOKEN_TIMEOUT_MS, taskId: task.id, send });
+          await runReply({
+            config, messages, thinking, resuming, controller, firstTokenTimeoutMs: FIRST_TOKEN_TIMEOUT_MS, taskId: task.id, send,
+            search: searchConfig ? (query, signal) => runSearchForModel(searchConfig, query, signal) : undefined,
+          });
           // Close normally (not with an error) so the browser still receives anything sent above;
           // an errored stream throws away anything the browser has not read yet.
           try {

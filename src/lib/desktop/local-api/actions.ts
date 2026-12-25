@@ -2,27 +2,55 @@
  * Running an approved Folio AI plan on this computer, for a local user.
  *
  * The same plan runner that Folio's server uses (src/lib/folio-ai/action-runner.ts) is used here; only the place the
- * changes are written differs: the local database. Calendar and reminder steps need a Folio account, and say so.
+ * changes are written differs: the local database. Calendar steps go from this computer straight to Google (when the
+ * person connected it and allowed Folio AI to use it). Reminder steps need a Folio account, and say so.
  */
 import { ACTION_BY_ID, ActionValidationError, validateActionPlan, type AIActionDefinition } from "@/lib/folio-ai/actions";
 import { ActionExecutionError, runActionPlan, type ActionBackend, type WorkspaceMethod } from "@/lib/folio-ai/action-runner";
 import { desktopBulkTasks, desktopConvertIdea, desktopMutate, loadDesktopWorkspace } from "@/lib/desktop/desktop-workspace";
 import { searchLocalWorkspace } from "@/lib/desktop/local-search";
+import { readAIPreferences } from "@/lib/desktop/local-api/ai-preferences";
+import { createLocalEvent, deleteLocalEvent, localContextEvents, updateLocalEvent } from "@/lib/desktop/local-api/calendar";
+import { CALENDAR_ACTION_IDS } from "@/lib/folio-ai/calendar-access";
+import { runCalendarAction, type CalendarBackend } from "@/lib/folio-ai/calendar-steps";
+import { AIRequestError } from "@/lib/folio-ai/errors";
 import { readLocalUser } from "@/lib/desktop/local-user";
 import type { Resource } from "@/lib/types";
 import type { AIActionResult } from "@/lib/folio-ai/types";
 import { ok, problem, readBody } from "@/lib/desktop/local-api/respond";
 
 const RESOURCES: Resource[] = ["projects", "tasks", "milestones", "subtasks", "ideas"];
-const NEEDS_ACCOUNT = new Set([
-  "list_calendar_events", "create_calendar_event", "update_calendar_event", "delete_calendar_event",
-  "list_reminders", "create_reminder", "cancel_reminder", "delete_reminder",
-]);
+const NEEDS_ACCOUNT = new Set(["list_reminders", "create_reminder", "cancel_reminder", "delete_reminder"]);
+const CALENDAR_ACTIONS = new Set<string>(CALENDAR_ACTION_IDS);
 
 /** The words for a step this computer cannot do without a Folio account. */
-const NEEDS_ACCOUNT_MESSAGE = "Calendar and reminders need a Folio account. You are using Folio on this computer only, so this step was skipped.";
+const NEEDS_ACCOUNT_MESSAGE = "Reminders need a Folio account. You are using Folio on this computer only, so this step was skipped.";
 
 type Row = Record<string, unknown>;
+
+/** The calendar as this computer reaches it: directly at Google. */
+const localCalendar: CalendarBackend = {
+  async list(from, to) {
+    const events = await localContextEvents(from, to);
+    return { connected: events !== null, events: (events ?? []) as unknown as Row[] };
+  },
+  create: async params => (await createLocalEvent(params)) as unknown as Row,
+  update: async (eventId, params) => (await updateLocalEvent(eventId, params)) as unknown as Row,
+  async remove(eventId) {
+    await deleteLocalEvent(eventId);
+  },
+};
+
+async function runLocalCalendarStep(action: AIActionDefinition, params: Row): Promise<AIActionResult> {
+  const [preferences, user] = await Promise.all([readAIPreferences(), readLocalUser()]);
+  try {
+    return await runCalendarAction(action, params, { access: preferences.calendarAccess, timezone: user?.timezone || "UTC" }, localCalendar);
+  } catch (error) {
+    // Google's problems are already worded for people.
+    if (error instanceof AIRequestError) throw new ActionExecutionError(error.message);
+    throw error;
+  }
+}
 
 async function mutate(method: WorkspaceMethod, body: Row): Promise<{ status: number; body: Row }> {
   const kind = body.kind as Resource;
@@ -70,7 +98,8 @@ const backend: ActionBackend = {
     if (error instanceof Error && /not found in your workspace|not in your workspace|still syncing/i.test(error.message)) return error.message;
     return null;
   },
-  async extraStep(action: AIActionDefinition): Promise<AIActionResult | null> {
+  async extraStep(action: AIActionDefinition, params: Row): Promise<AIActionResult | null> {
+    if (CALENDAR_ACTIONS.has(action.id)) return runLocalCalendarStep(action, params);
     if (NEEDS_ACCOUNT.has(action.id)) throw new ActionExecutionError(NEEDS_ACCOUNT_MESSAGE);
     return null;
   },

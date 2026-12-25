@@ -1,0 +1,164 @@
+name: Folio AI files
+
+# Folio AI runs a small AI engine and a model on the person's own computer. Folio only downloads files whose exact
+# fingerprint (SHA-256) is written in src-tauri/engine-manifest.json, so a damaged or swapped file is never run.
+#
+# This workflow fills that list in. It:
+#   1. finds the engine (llama.cpp) release and the model files, downloads each once and writes down its fingerprint,
+#   2. runs the engine and the models for real on Windows, macOS and Linux and asks them the things people will ask
+#      (scripts/folio-ai/smoke-test.ts), so a file that does not work is caught here and not on a customer's computer,
+#   3. opens a pull request that changes only src-tauri/engine-manifest.json.
+#
+# Run it by hand: Actions -> "Folio AI files" -> Run workflow. It needs no secret and never deploys anything.
+# If step 3 says it cannot open a pull request, either allow it under Settings -> Actions -> General ("Allow GitHub
+# Actions to create and approve pull requests") or download the "engine-manifest" file from the run and commit it.
+
+on:
+  workflow_dispatch:
+    inputs:
+      engine:
+        description: "llama.cpp release to use, for example b9000, or latest"
+        default: latest
+        required: true
+      folio_ai:
+        description: "Folio AI files as repository:model file:picture file"
+        default: "unsloth/gemma-4-E2B-it-GGUF:gemma-4-E2B-it-Q4_K_M.gguf:mmproj-F16.gguf"
+        required: true
+      lite:
+        description: "Folio AI Lite files as repository:model file"
+        default: "ggml-org/gemma-3-1b-it-GGUF:gemma-3-1b-it-Q4_K_M.gguf"
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: folio-ai-files
+  cancel-in-progress: false
+
+jobs:
+  list:
+    name: Work out the files and their fingerprints
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Check the list writer itself
+        run: node scripts/folio-ai/tests/make-manifest.test.mjs
+
+      - name: Download each file once and write down its fingerprint
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ENGINE: ${{ inputs.engine }}
+          FOLIO_AI: ${{ inputs.folio_ai }}
+          LITE: ${{ inputs.lite }}
+        run: node scripts/folio-ai/make-manifest.mjs --engine "$ENGINE" --folio-ai "$FOLIO_AI" --lite "$LITE"
+
+      - name: Keep the list for the next steps
+        uses: actions/upload-artifact@v4
+        with:
+          name: engine-manifest
+          path: src-tauri/engine-manifest.json
+          if-no-files-found: error
+
+  check:
+    name: Run ${{ matrix.model }} on ${{ matrix.os }}
+    needs: list
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Folio AI Lite is run everywhere Folio runs. Folio AI (about 4 GB) is run where the machine has room for it.
+          - { os: ubuntu-24.04, model: folio-ai-lite }
+          - { os: ubuntu-24.04, model: folio-ai }
+          - { os: windows-2025, model: folio-ai-lite }
+          - { os: windows-2025, model: folio-ai }
+          - { os: macos-14, model: folio-ai-lite }
+          - { os: macos-15-intel, model: folio-ai-lite }
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Get the list
+        uses: actions/download-artifact@v4
+        with:
+          name: engine-manifest
+          path: src-tauri
+
+      - name: Run the model and ask it what people will ask
+        run: npx --yes tsx scripts/folio-ai/smoke-test.ts --manifest src-tauri/engine-manifest.json --model ${{ matrix.model }} --work folio-ai-check
+
+      - name: Keep the engine's own log if something went wrong
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: engine-log-${{ matrix.os }}-${{ matrix.model }}
+          path: folio-ai-check/engine.log
+          if-no-files-found: ignore
+
+  propose:
+    name: Open a pull request with the list
+    needs: [list, check]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Get the list
+        uses: actions/download-artifact@v4
+        with:
+          name: engine-manifest
+          path: src-tauri
+
+      - name: Commit it and open a pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if git diff --quiet -- src-tauri/engine-manifest.json; then
+            echo "The list is already up to date. Nothing to do."
+            exit 0
+          fi
+          release=$(node -e 'console.log(JSON.parse(require("fs").readFileSync("src-tauri/engine-manifest.json","utf8")).engine.release)')
+          branch="folio-ai-files-${GITHUB_RUN_ID}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$branch"
+          git add src-tauri/engine-manifest.json
+          git commit -m "Folio AI files: engine ${release} and model fingerprints"
+          git push origin "$branch"
+          {
+            echo "Fills in the exact download addresses and SHA-256 fingerprints of the files Folio AI is made of"
+            echo "(engine: llama.cpp ${release}; models: Gemma 4 E2B for Folio AI and Gemma 3 1B for Folio AI Lite)."
+            echo
+            echo "Every file was downloaded once and fingerprinted, then the engine and each model were run for real on"
+            echo "Windows, macOS and Linux and asked the kinds of things people will ask. The run:"
+            echo "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+            echo
+            echo "Only src-tauri/engine-manifest.json changes. The app downloads a file only when its fingerprint matches this list."
+          } > pr-body.md
+          gh pr create --base "$BASE" --head "$branch" --title "Folio AI files: engine ${release}" --body-file pr-body.md \
+            || echo "::warning::The branch ${branch} was pushed but a pull request could not be opened. Open one from that branch, or allow Actions to create pull requests in the repository settings."

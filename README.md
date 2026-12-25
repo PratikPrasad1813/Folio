@@ -30,11 +30,13 @@ A calm, private workspace for the things you are working toward: projects, miles
 - **Tasks your way.** A Kanban board, a dense list and a calendar over the same tasks, with sub-tasks, labels and drag and drop.
 - **Ideas.** Capture a thought in a second and turn it into a project with one click.
 - **Search and saved filters.** `Ctrl` + `K` finds anything. Filter by status, priority, labels and dates, and save the views you use often.
-- **Google Calendar.** Two-way sync, with your events next to your tasks.
+- **Google Calendar.** Two-way sync, with your events next to your tasks. If you allow it, Folio AI can plan your day into it: you see every event first and can undo the ones it adds.
 - **Reminders.** Due, overdue and event reminders with quiet hours and your own timezone, without duplicates.
 - **Folio AI, with your own key.** Plans a whole project from a sentence (milestones, dated tasks, sub-tasks) and asks before anything changes. Works with Claude (Anthropic), ChatGPT (OpenAI), Gemini (Google), Sarvam AI (made in India), OpenRouter, Mistral, DeepSeek, GLM (Z.ai), Kimi (Moonshot), Qwen, MiniMax, Grok (xAI), Groq and Cohere, and it lists each provider's current models and shows attachment and thinking options only where a model supports them. Your key is encrypted on the server and Folio puts no limit on your usage.
+- **Folio AI on your computer (desktop app).** Folio AI (about 4 GB) or the smaller Folio AI Lite (about 0.8 GB), built on Google's Gemma models, with no key and no internet after the download. Small models make more mistakes than large cloud ones.
+- **Web search.** Add your own Tavily or Brave Search key and Folio AI can look up current things.
 - **A desktop app that works offline.** Windows, macOS and Linux. It keeps your workspace in a local SQLite database and syncs in the background.
-- **Folio local user.** In the desktop app you can skip the account: everything stays on your computer, and Folio AI talks straight from your computer to the AI provider you choose, with a key kept in your computer's password store. Ollama and LM Studio are optional.
+- **Folio local user.** In the desktop app you can skip the account: everything stays on your computer, and Folio AI talks straight from your computer to the AI provider you choose, with a key kept in your computer's password store. Google Calendar works too, straight between your computer and Google. Ollama and LM Studio are optional.
 - **Yours to own.** Delete your account and every trace of your data in one step, or host the whole thing yourself.
 
 <div align="center">
@@ -67,8 +69,8 @@ Everything is documented inside the app, in eight chapters, at **[/docs](https:/
 | 2. Environment & database | Every environment variable, the data model, migrations, connection errors |
 | 3. Authentication & deep links | Sessions, Google and GitHub sign-in, desktop sign-in, account deletion, email features |
 | 4. Productivity engines | Projects, milestones, tasks, ideas, search, filters, reminders |
-| 5. Google Calendar sync | Connecting, the "not verified" screen, desktop connect |
-| 6. Folio AI & BYOK providers | Bring-your-own-key setup, privacy, how plans work |
+| 5. Google Calendar sync | Connecting, the "not verified" screen, desktop connect, Folio AI and your calendar |
+| 6. Folio AI & BYOK providers | Bring-your-own-key setup, Folio AI on your computer, web search, privacy, how plans work |
 | 7. Tauri desktop client | Local-first design, sign-in, offline sync, packaging, uninstalling |
 | 8. Hosting, reminders & releases | Vercel, your own server, background reminders, versions, screenshots, troubleshooting |
 
@@ -87,6 +89,8 @@ Folio Desktop is a [Tauri v2](https://tauri.app) app. Installers for Windows (`.
 ```sh
 npm run tauri build
 ```
+
+Two optional things are needed for every feature: a Google "Desktop app" OAuth client (see `.env.example`), and, for Folio AI on your computer, the file list filled in by the **Folio AI files** GitHub workflow (run it once and merge its pull request).
 
 The installers are not code-signed yet, so Windows may show a "Windows protected your PC" notice. Compare the SHA-256 file on the release page if you want to be sure the download is intact.
 

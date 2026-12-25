@@ -3,8 +3,8 @@
  * Kept apart from the database code so the desktop app (which has no database
  * module) can use the very same rules for a local user.
  */
-import type { AIPreferences, AssistantPresentation, AssistantStyle } from "@/lib/folio-ai/types";
-import { ASSISTANT_PRESENTATIONS, ASSISTANT_STYLES } from "@/lib/folio-ai/types";
+import type { AIPreferences, AssistantPresentation, AssistantStyle, CalendarAccess } from "@/lib/folio-ai/types";
+import { ASSISTANT_PRESENTATIONS, ASSISTANT_STYLES, CALENDAR_ACCESS } from "@/lib/folio-ai/types";
 
 export const DEFAULT_AI_PREFERENCES: AIPreferences = {
   assistantName: "Folio AI",
@@ -12,6 +12,7 @@ export const DEFAULT_AI_PREFERENCES: AIPreferences = {
   style: "friendly",
   modelPreference: "automatic",
   selectedModelId: null,
+  calendarAccess: "off",
 };
 
 export function sanitizePreferences(input: Record<string, unknown>): Partial<AIPreferences> {
@@ -30,6 +31,11 @@ export function sanitizePreferences(input: Record<string, unknown>): Partial<AIP
     const value = input.style as AssistantStyle;
     if (!ASSISTANT_STYLES.includes(value)) throw new Error("Choose a valid communication style.");
     patch.style = value;
+  }
+  if ("calendarAccess" in input) {
+    const value = input.calendarAccess as CalendarAccess;
+    if (!CALENDAR_ACCESS.includes(value)) throw new Error("Choose what Folio AI may do with Google Calendar: Off, Read, or Read and write.");
+    patch.calendarAccess = value;
   }
   return patch;
 }

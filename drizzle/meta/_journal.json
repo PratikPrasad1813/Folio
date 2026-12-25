@@ -120,6 +120,13 @@
       "when": 1794500000000,
       "tag": "0016_byok_more_providers",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1794600000000,
+      "tag": "0017_folio_ai_calendar_access",
+      "breakpoints": true
     }
   ]
 }

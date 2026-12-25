@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, gt, gte, inArray, isNull, lt, lte, or } from "drizzle-orm";
 import { db } from "@/db";
 import { googleAccounts, googleCalendars, googleEvents } from "@/db/schema";
 import { openToken, sealToken } from "@/lib/crypto";
@@ -202,8 +202,17 @@ export async function syncAccount(userId: string, options: { full?: boolean } = 
   return summary;
 }
 
-/** Reads events from the mirror (never a live Google call), so the calendar renders instantly. */
+/**
+ * Reads events from the mirror (never a live Google call), so the calendar renders instantly.
+ *
+ * A day starts and ends at a different moment in every timezone, so timed events are compared as moments, with a
+ * day to spare on each side. (Comparing the date as the server writes it put events close to midnight on the wrong
+ * day.) Whoever needs the person's exact days filters again with their timezone.
+ */
 export async function readEvents(userId: string, from: string, to: string) {
+  const day = 86_400_000;
+  const earliest = new Date(Date.parse(`${from}T00:00:00Z`) - day);
+  const latest = new Date(Date.parse(`${to}T00:00:00Z`) + 2 * day);
   const rows = await db.select({
     id: googleEvents.id, calendarId: googleEvents.calendarId, googleEventId: googleEvents.googleEventId,
     title: googleEvents.title, description: googleEvents.description, location: googleEvents.location,
@@ -216,9 +225,11 @@ export async function readEvents(userId: string, from: string, to: string) {
     .where(and(
       eq(googleEvents.userId, userId),
       eq(googleEvents.status, "confirmed"),
-      // Overlap test that works for both timed and all-day events.
-      sql`coalesce(${googleEvents.startDate}, to_char(${googleEvents.startAt}, 'YYYY-MM-DD')) <= ${to}`,
-      sql`coalesce(${googleEvents.endDate}, to_char(${googleEvents.endAt}, 'YYYY-MM-DD'), to_char(${googleEvents.startAt}, 'YYYY-MM-DD')) >= ${from}`,
+      or(
+        // An all-day event's end date is the day after its last day.
+        and(eq(googleEvents.allDay, true), lte(googleEvents.startDate, to), or(gt(googleEvents.endDate, from), gte(googleEvents.startDate, from))),
+        and(eq(googleEvents.allDay, false), lt(googleEvents.startAt, latest), or(gte(googleEvents.endAt, earliest), and(isNull(googleEvents.endAt), gte(googleEvents.startAt, earliest)))),
+      ),
     ))
     .orderBy(googleEvents.startAt, googleEvents.title);
   return rows;

@@ -48,6 +48,7 @@ async function handlePOST(request: Request) {
     return Response.json({ error: allDay ? "For an all-day event, provide a start and end date (end is exclusive)." : "Provide a valid start and end time, with the end after the start." }, { status: 400 });
   }
   const taskId = typeof body.taskId === "string" && body.taskId ? body.taskId : null;
+  const createdByFolioAI = body.source === "folio-ai";
   const timeZone = typeof body.timeZone === "string" && body.timeZone ? body.timeZone : null;
 
   // Check the linked task BEFORE anything is created in Google. Otherwise a bad id would
@@ -61,7 +62,7 @@ async function handlePOST(request: Request) {
 
   try {
     const { client } = await accessTokenFor(account);
-    const created = await createEvent(client, { summary: title, description, location, calendarId, start, end, allDay, timeZone });
+    const created = await createEvent(client, { summary: title, description, location, calendarId, start, end, allDay, timeZone, createdByFolioAI, taskId });
     const [row] = await db.insert(googleEvents).values({
       userId: user.id, accountId: account.id, calendarId, googleEventId: created.id,
       title, description, location,

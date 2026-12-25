@@ -3,7 +3,7 @@
 # "app" in older builds, which made the installer, Task Manager and antivirus
 # tools show an unhelpful "app.exe". The installer hooks remove the old file.
 name = "folio"
-version = "3.1.1"
+version = "3.2.0"
 description = "Folio - a free, open-source workspace for projects, tasks, ideas and Folio AI (desktop app)"
 authors = ["Folio"]
 license = "Apache-2.0"
@@ -40,3 +40,14 @@ tauri-plugin-http = { version = "2", features = ["unsafe-headers"] }
 # The local user's AI key lives in the operating system's password store.
 # "vendored" builds the Linux D-Bus library in, so nothing extra is needed to run.
 keyring = { version = "3", default-features = false, features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust", "vendored"] }
+sha2 = "0.10"
+hex = "0.4"
+flate2 = "1"
+tar = "0.4"
+getrandom = "0.3"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+sysinfo = { version = "0.38.4", default-features = false, features = ["system", "disk"] }
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"] }
+tokio = { version = "1", default-features = false, features = ["time"] }
+pdf-extract = "0.12"
+base64 = "0.22"

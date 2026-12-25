@@ -30,6 +30,7 @@
 
 import { desktopApiBase, desktopApiUrl } from "@/lib/desktop/api-base";
 import { isLocalApiPath } from "@/lib/desktop/local-api/paths";
+import { mayBeAnswered } from "@/lib/desktop/local-api/ondevice-paths";
 import { isLocalMode, LOCAL_SESSION_TOKEN } from "@/lib/desktop/local-mode";
 import { isDesktopRuntime } from "@/lib/desktop/runtime";
 
@@ -75,6 +76,26 @@ async function answerOnThisComputer(path: string, input: RequestInfo | URL, init
   return handleLocalApi(request);
 }
 
+/** The few AI requests that Folio AI on this computer answers for an account. Null means "send it to Folio as usual". */
+async function answerForAccountUser(path: string, input: RequestInfo | URL, init: RequestInit | undefined, forward: () => Promise<Response>): Promise<Response | null> {
+  const source = typeof input === "object" && !(input instanceof URL) ? input : null;
+  const method = (init?.method ?? source?.method ?? "GET").toUpperCase();
+  // The request is only built (and a large body only read) when Folio AI on this computer is switched on.
+  const makeRequest = async (): Promise<Request> => {
+    const headers = new Headers(init?.headers ?? source?.headers);
+    let body: BodyInit | null | undefined = init?.body;
+    if (body === undefined && source && method !== "GET" && method !== "HEAD") body = await source.clone().text();
+    return new Request(`${LOCAL_ORIGIN}${path}`, {
+      method,
+      headers,
+      signal: init?.signal ?? source?.signal ?? undefined,
+      ...(method === "GET" || method === "HEAD" || body === undefined || body === null ? {} : { body }),
+    });
+  };
+  const { answerForAccount } = await import("@/lib/desktop/local-api/ondevice-overlay");
+  return answerForAccount(path, method, makeRequest, forward);
+}
+
 export function installDesktopFetchBridge(): void {
   if (typeof window === "undefined" || !isDesktopRuntime()) return;
   const marker = window as typeof window & { [BRIDGE_FLAG]?: boolean };
@@ -108,10 +129,18 @@ export function installDesktopFetchBridge(): void {
     // The stand-in token of a local user is never sent to a server.
     if (authToken && authToken !== LOCAL_SESSION_TOKEN) headers.set("Authorization", `Bearer ${authToken}`);
 
-    if (typeof input === "object" && !(input instanceof URL)) {
-      // Preserve method/body/flags of a Request input, retarget its URL.
-      return originalFetch(new Request(target, input), { ...init, headers });
+    const forward = (): Promise<Response> => {
+      if (typeof input === "object" && !(input instanceof URL)) {
+        // Preserve method/body/flags of a Request input, retarget its URL.
+        return originalFetch(new Request(target, input), { ...init, headers });
+      }
+      return originalFetch(target, { ...init, headers });
+    };
+
+    // Someone signed in to an account who has switched on Folio AI on this computer: the AI reply is written here.
+    if (mayBeAnswered(rawUrl)) {
+      return answerForAccountUser(rawUrl, input, init, forward).then(answer => answer ?? forward());
     }
-    return originalFetch(target, { ...init, headers });
+    return forward();
   };
 }

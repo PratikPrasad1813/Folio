@@ -18,8 +18,12 @@ import {
   ActionValidationError,
   AI_ACTION_PLAN_CLOSE,
   AI_ACTION_PLAN_OPEN,
-  validateActionPlan,
+  cleanRefName,
+  MAX_PLAN_ACTIONS,
+  PLAN_REF_REGEX,
+  validateOneAction,
 } from "./actions";
+import { stripSearchBlocks } from "./web-search";
 
 export const AI_QUESTIONS_OPEN = "[AI_QUESTIONS]";
 export const AI_QUESTIONS_CLOSE = "[/AI_QUESTIONS]";
@@ -284,32 +288,258 @@ function actionList(parsed: unknown): unknown[] | null {
   return null;
 }
 
-function readPlanBlock(raw: string): { plan: PlanAction[] } | { problem: string } {
-  let parsed: unknown;
-  try {
-    parsed = parseModelJson(raw);
-  } catch {
-    return { problem: "The action plan is not valid JSON. It may have been cut off before the end; if so, write a shorter plan (fewer words in descriptions, and use create_tasks / create_milestones to group steps)." };
+/* ------------------------------------------------------------------ */
+/* A plan, one step at a time                                          */
+/* ------------------------------------------------------------------ */
+
+/**
+ * One step of a plan as the model wrote it, and what became of it. A plan is read step by step so that one
+ * slip (a bad date, an id with extra words) costs only that step, not the whole plan.
+ */
+export interface PlanStep {
+  /** Where the step stands in the plan as written (0 is the first). */
+  position: number;
+  /** The step as the model wrote it. Kept so a step that was fine can be sent again exactly as it was. */
+  raw: unknown;
+  /** The checked step, or null when it cannot be used. */
+  action: PlanAction | null;
+  /** Why the step cannot be used, in plain English, written for the model. Null when it can. */
+  reason: string | null;
+}
+
+export interface PlanReading {
+  steps: PlanStep[];
+  /** True when the plan stopped before it was finished (cut off, or longer than one plan can hold). */
+  cutOff: boolean;
+}
+
+export interface ReadOptions {
+  /** Every id the model has been shown, lower case. When given, an id that is not in it is treated as made up. */
+  knownIds?: ReadonlySet<string>;
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
+
+/** Words in a step that are about the step itself, not about what it does. */
+const STEP_NOTES = new Set(["id", "action", "type", "tool", "reason", "rationale", "comment", "explanation", "why", "step", "index"]);
+
+/** due_date → dueDate, project_id → projectId. Keys that are already fine are left alone. */
+function camelKeys(value: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [key, item] of Object.entries(value)) {
+    const camel = /^[a-z]+(?:_[a-z0-9]+)+$/.test(key) ? key.replace(/_([a-z0-9])/g, (_, letter: string) => letter.toUpperCase()) : key;
+    out[camel in value && camel !== key ? key : camel] = item;
   }
-  const list = actionList(parsed);
-  if (!list || list.length === 0) return { problem: "The action plan has no \"actions\" list." };
-  const normalised = list.map(item => {
-    if (!item || typeof item !== "object" || Array.isArray(item) || typeof (item as Record<string, unknown>).id !== "string") return item;
-    const record = item as Record<string, unknown>;
-    const id = normalizeActionId(record.id as string);
-    const params = record.params && typeof record.params === "object" && !Array.isArray(record.params) ? { ...(record.params as Record<string, unknown>) } : {};
-    if ((id === "create_project" || id === "update_project") && params.name === undefined) {
-      const alias = params.title ?? params.projectName;
-      if (typeof alias === "string") params.name = alias;
+  return out;
+}
+
+/** The parameters of a step, wherever the model put them: params, parameters, arguments, or written straight into the step. */
+function stepParams(item: Record<string, unknown>): Record<string, unknown> {
+  for (const key of ["params", "parameters", "arguments", "args", "input"]) {
+    const value = item[key];
+    if (isRecord(value)) return { ...value };
+    if (typeof value === "string") {
+      try {
+        const parsed = parseModelJson(value);
+        if (isRecord(parsed)) return { ...parsed };
+      } catch {
+        // not JSON: the step is checked without it and reports what is missing
+      }
     }
-    return { ...record, id, params };
-  });
-  try {
-    return { plan: validateActionPlan(normalised) };
-  } catch (error) {
-    if (error instanceof ActionValidationError) return { problem: error.message };
-    return { problem: "The action plan could not be checked." };
   }
+  return Object.fromEntries(Object.entries(item).filter(([key]) => !STEP_NOTES.has(key)));
+}
+
+/** A step written in one of the shapes models use, as `{ id, params }` with Folio's own names. */
+function normalizeStep(item: unknown): unknown {
+  if (!isRecord(item)) return item;
+  const rawId = [item.id, item.action, item.type, item.tool].find((value): value is string => typeof value === "string");
+  if (rawId === undefined) return item;
+  const id = normalizeActionId(rawId);
+  const params = camelKeys(stepParams(item));
+  for (const list of ["tasks", "milestones"]) {
+    const entries = params[list];
+    if (Array.isArray(entries)) params[list] = entries.map(entry => (isRecord(entry) ? camelKeys(entry) : entry));
+  }
+  if ((id === "create_project" || id === "update_project") && params.name === undefined) {
+    const alias = params.title ?? params.projectName;
+    if (typeof alias === "string") params.name = alias;
+  }
+  if ((id === "create_task" || id === "create_milestone" || id === "create_idea") && params.title === undefined && typeof params.name === "string") params.title = params.name;
+  return { id, params };
+}
+
+const ID_PARAMS = /^(?:project|milestone|task|idea|subtask)Ids?$/;
+
+/** Walks a step's parameters (and the items in its lists), calling `visit` for every value under an id key. */
+function eachIdValue(value: unknown, visit: (key: string, id: string) => void, depth = 0) {
+  if (depth > 4 || !value || typeof value !== "object") return;
+  if (Array.isArray(value)) {
+    for (const entry of value) eachIdValue(entry, visit, depth + 1);
+    return;
+  }
+  for (const [key, entry] of Object.entries(value)) {
+    if (ID_PARAMS.test(key)) {
+      for (const id of Array.isArray(entry) ? entry : [entry]) if (typeof id === "string") visit(key, id);
+    } else if (entry && typeof entry === "object") {
+      eachIdValue(entry, visit, depth + 1);
+    }
+  }
+}
+
+/** Every "ref" name a step gives to something it creates, including those on the items in its lists. */
+function eachRefDefined(value: unknown, visit: (name: string) => void, depth = 0) {
+  if (depth > 4 || !value || typeof value !== "object") return;
+  if (Array.isArray(value)) {
+    for (const entry of value) eachRefDefined(entry, visit, depth + 1);
+    return;
+  }
+  for (const [key, entry] of Object.entries(value)) {
+    if (key === "ref" && (typeof entry === "string" || typeof entry === "number")) {
+      const name = cleanRefName(String(entry)).toLowerCase();
+      if (name) visit(name);
+    } else if (entry && typeof entry === "object") {
+      eachRefDefined(entry, visit, depth + 1);
+    }
+  }
+}
+
+type MadeKind = "project" | "milestone" | "task" | "idea" | "subtask";
+/** What each action creates, so a later step that asks for “the last task” can be tied to the step that makes it. */
+const CREATES: Record<string, MadeKind> = {
+  create_project: "project", convert_idea: "project",
+  create_milestone: "milestone", create_milestones: "milestone",
+  create_task: "task", create_tasks: "task",
+  create_idea: "idea", create_subtasks: "subtask",
+};
+const KIND_REF = /^(?:last_|create_|new_)?(project|milestone|task|idea|subtask)s?$/;
+
+function checkOne(raw: unknown, position: number, options: ReadOptions): PlanStep {
+  if (typeof raw === "string") return { position, raw, action: null, reason: `Action ${position + 1}: this step is not valid JSON (look for a stray quote or bracket).` };
+  try {
+    const action = validateOneAction(normalizeStep(raw), position);
+    if (options.knownIds) {
+      const madeUp: { key: string; id: string }[] = [];
+      eachIdValue(action.params, (key, id) => {
+        if (!PLAN_REF_REGEX.test(id) && !options.knownIds?.has(id.toLowerCase())) madeUp.push({ key, id });
+      });
+      if (madeUp.length) {
+        const { key, id } = madeUp[0];
+        return { position, raw, action: null, reason: `Action ${position + 1} (${action.id}): “${key}” (${id.slice(0, 8)}…) is not in the workspace snapshot. Copy an id exactly as it is listed there, or use a $ref to something this plan creates.` };
+      }
+    }
+    return { position, raw, action, reason: null };
+  } catch (error) {
+    if (error instanceof ActionValidationError) return { position, raw, action: null, reason: error.message };
+    return { position, raw, action: null, reason: `Action ${position + 1}: this step could not be checked.` };
+  }
+}
+
+/**
+ * A step that points at something an earlier step was meant to create cannot stand when that step could not be
+ * used. Such steps are set aside too, with the reason, so they can be sent again together with the step they need.
+ */
+function setAsideOrphans(steps: PlanStep[]) {
+  const okRefs = new Set<string>();
+  const failedRefs = new Set<string>();
+  const okKinds = new Set<MadeKind>();
+  const failedKinds = new Set<MadeKind>();
+  let setAside = 0;
+  for (const step of steps) {
+    if (step.action) {
+      const needs: string[] = [];
+      eachIdValue(step.action.params, (_key, id) => {
+        if (!PLAN_REF_REGEX.test(id)) return;
+        const name = id.replace(/^\$/, "").replace(/\.id$/i, "").toLowerCase();
+        if (/^\d+$/.test(name) || name === "prev" || name === "previous") {
+          // Steps are counted by position, and the count changes when an earlier step is left out.
+          if (setAside > 0) needs.push(`it points at an earlier step by number (“$${name}”), and the numbering changed when a step could not be used. Use a “ref” name instead`);
+          return;
+        }
+        if (okRefs.has(name)) return;
+        const kind = KIND_REF.exec(name)?.[1] as MadeKind | undefined;
+        const wantedKind = name === "convert_idea" ? "project" : kind;
+        if (wantedKind) {
+          if (!okKinds.has(wantedKind) && failedKinds.has(wantedKind)) needs.push(`it needs “$${name}”, and the step that creates a ${wantedKind} could not be used`);
+          return;
+        }
+        if (failedRefs.has(name)) needs.push(`it needs “$${name}”, and the step that creates it could not be used`);
+      });
+      if (needs.length) {
+        step.reason = `Action ${step.position + 1} (${step.action.id}): ${needs[0]}.`;
+        step.action = null;
+      }
+    }
+    if (step.action) {
+      eachRefDefined(step.action.params, name => okRefs.add(name));
+      const made = CREATES[step.action.id];
+      if (made) okKinds.add(made);
+    } else {
+      setAside++;
+      eachRefDefined(step.raw, name => failedRefs.add(name));
+      const rawId = isRecord(step.raw) ? [step.raw.id, step.raw.action, step.raw.type, step.raw.tool].find((value): value is string => typeof value === "string") : undefined;
+      const made = rawId ? CREATES[normalizeActionId(rawId)] : undefined;
+      if (made) failedKinds.add(made);
+    }
+  }
+}
+
+/** Reads the steps of a plan: each is checked on its own, then those that depend on a failed step are set aside. */
+export function readPlanSteps(items: unknown[], cutOff: boolean, options: ReadOptions = {}): PlanReading {
+  const steps = items.slice(0, MAX_PLAN_ACTIONS).map((raw, index) => checkOne(raw, index, options));
+  setAsideOrphans(steps);
+  return { steps, cutOff: cutOff || items.length > MAX_PLAN_ACTIONS };
+}
+
+/**
+ * The steps that were written before a plan was cut off. Goes through the text one whole `{…}` at a time, so
+ * every step that is complete is kept and only the unfinished one at the end is lost.
+ */
+function salvageItems(text: string): { items: unknown[]; cutOff: boolean } {
+  const key = /["']?actions["']?\s*:\s*\[/.exec(text);
+  let at = key ? key.index + key[0].length : text.trimStart().startsWith("[") ? text.indexOf("[") + 1 : -1;
+  if (at < 0) return { items: [], cutOff: true };
+  const items: unknown[] = [];
+  let closed = false;
+  while (at < text.length) {
+    const c = text[at];
+    if (c === "]") { closed = true; break; }
+    if (c !== "{") { at++; continue; }
+    const end = balancedEnd(text, at);
+    if (end < 0) break;
+    const piece = text.slice(at, end);
+    try {
+      items.push(parseModelJson(piece));
+    } catch {
+      items.push(piece);
+    }
+    at = end;
+  }
+  return { items, cutOff: !closed };
+}
+
+const NOT_VALID_JSON = "The action plan is not valid JSON. It may have been cut off before the end; if so, write a shorter plan (fewer words in descriptions, and use create_tasks / create_milestones to group steps).";
+
+/** The steps inside one plan block, however much of it can be read. */
+function rawPlanFrom(raw: string): { items: unknown[]; cutOff: boolean } | { problem: string } {
+  try {
+    const list = actionList(parseModelJson(raw));
+    if (!list || list.length === 0) return { problem: "The action plan has no \"actions\" list." };
+    return { items: list, cutOff: false };
+  } catch {
+    const salvaged = salvageItems(raw);
+    return salvaged.items.length ? salvaged : { problem: NOT_VALID_JSON };
+  }
+}
+
+function readPlanBlock(raw: string, options: ReadOptions): { reading: PlanReading } | { problem: string } {
+  const read = rawPlanFrom(raw);
+  return "problem" in read ? read : { reading: readPlanSteps(read.items, read.cutOff, options) };
+}
+
+/** The first thing wrong with a reading, as one sentence for the model. */
+function describeReading(reading: PlanReading): string {
+  return reading.steps.find(step => step.reason)?.reason ?? NOT_VALID_JSON;
 }
 
 /* ------------------------------------------------------------------ */
@@ -359,9 +589,14 @@ export interface ReplyAnalysis {
   questions: AIQuestion[] | null;
   /** Set when a plan or questions block is in the reply but cannot be used. Plain English, written for the model. */
   problem: string | null;
+  /**
+   * Only present when a plan was written but cannot be used whole: every step it held, each with what is wrong
+   * with it, so the good steps can be kept and only the bad ones sent back. Absent otherwise.
+   */
+  reading?: PlanReading;
 }
 
-export function analyseReply(content: string): ReplyAnalysis {
+export function analyseReply(content: string, options: ReadOptions = {}): ReplyAnalysis {
   const empty: ReplyAnalysis = { plan: null, questions: null, problem: null };
   if (!content || typeof content !== "string") return empty;
   try {
@@ -372,17 +607,34 @@ export function analyseReply(content: string): ReplyAnalysis {
     }
     const candidates = planCandidates(content);
     let problem: string | null = null;
+    let reading: PlanReading | undefined;
     for (const candidate of candidates) {
-      const read = readPlanBlock(candidate.raw);
-      if ("plan" in read) return { plan: read.plan, questions: null, problem: null };
-      problem ??= read.problem;
+      const read = readPlanBlock(candidate.raw, options);
+      if ("reading" in read) {
+        const steps = read.reading.steps;
+        // A plan only counts as a plan when every step is usable and it was written to its end.
+        if (!read.reading.cutOff && steps.every(step => step.action)) return { plan: steps.map(step => step.action as PlanAction), questions: null, problem: null };
+        reading ??= read.reading;
+        problem ??= describeReading(read.reading);
+      } else {
+        problem ??= read.problem;
+      }
     }
     // A bare fence or object only counts as an attempt at a plan when it really looked like one.
-    return { ...empty, problem: candidates.length ? problem : null };
+    return { ...empty, problem: candidates.length ? problem : null, ...(reading ? { reading } : {}) };
   } catch {
     // Reading a reply must never be what stops a chat: nothing usable is a normal answer.
     return empty;
   }
+}
+
+/** The ids the model has been shown, lower case, from the text of a conversation. */
+export function idsInText(texts: readonly string[]): Set<string> {
+  const found = new Set<string>();
+  for (const text of texts) {
+    for (const match of text.matchAll(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi)) found.add(match[0].toLowerCase());
+  }
+  return found;
 }
 
 /** Extract an action plan from an assistant reply, if a valid one is present. */
@@ -401,7 +653,8 @@ export function extractQuestions(content: string): AIQuestion[] | null {
 
 /** The reply as the person should read it: without the plan or questions blocks. */
 export function stripProtocolBlocks(content: string): string {
-  let text = content;
+  // A web search the model asked for is Folio's business, not the person's: it is never shown.
+  let text = stripSearchBlocks(content);
   const questionBlock = findTagged(text, AI_QUESTIONS_OPEN, AI_QUESTIONS_CLOSE);
   if (questionBlock) text = `${text.slice(0, questionBlock.start)}${text.slice(questionBlock.end)}`;
   const planTagged = findTagged(text, AI_ACTION_PLAN_OPEN, AI_ACTION_PLAN_CLOSE);
@@ -455,4 +708,97 @@ export function blockFromRepair(reply: string): string | null {
 export function spliceRepair(original: string, block: string): string {
   const lead = stripProtocolBlocks(original);
   return `${lead}${lead ? "\n\n" : ""}${block}`;
+}
+
+/* ------------------------------------------------------------------ */
+/* Fixing only the steps that need it                                  */
+/* ------------------------------------------------------------------ */
+
+/** The plan block for these steps, written as the model wrote them. */
+export function planBlockFrom(items: readonly unknown[]): string {
+  return `${AI_ACTION_PLAN_OPEN}\n${JSON.stringify({ actions: items })}\n${AI_ACTION_PLAN_CLOSE}`;
+}
+
+/** What a step in a reading is called in a message to the model: “step 3”. */
+const stepName = (step: PlanStep) => `step ${step.position + 1}`;
+
+/** A step as the model wrote it, cut short enough to show back to it. */
+function shownBack(raw: unknown): string {
+  const text = typeof raw === "string" ? raw : JSON.stringify(raw) ?? "";
+  return text.length > 500 ? `${text.slice(0, 500)}…` : text;
+}
+
+/** The reason without the “Action 3 (create_task): ” front, since the message names the step already. */
+const reasonOnly = (reason: string | null) => (reason ?? "it could not be used").replace(/^Action \d+(?: \([a-z_]+\))?: /, "");
+
+const MAX_STEPS_SHOWN = 12;
+
+/**
+ * The follow-up message for a plan that is mostly fine: names only the steps that could not be used (and what
+ * is wrong with each) and, if the plan stopped early, asks for the rest. `moreToCome` says the plan is unfinished;
+ * it is passed in because a plan put back together after a first fix no longer shows that it was cut off.
+ */
+export function repairStepsRequest(reading: PlanReading, moreToCome: boolean = reading.cutOff): string {
+  const failing = reading.steps.filter(step => !step.action);
+  const lines = ["[Folio] Your plan was almost right, and nothing has been changed yet."];
+  if (failing.length) {
+    lines.push(failing.length === 1 ? "One step could not be used:" : `${failing.length} steps could not be used:`);
+    for (const step of failing.slice(0, MAX_STEPS_SHOWN)) {
+      lines.push(`- ${stepName(step)}: ${reasonOnly(step.reason)}`);
+      lines.push(`  You wrote: ${shownBack(step.raw)}`);
+    }
+    if (failing.length > MAX_STEPS_SHOWN) lines.push(`- …and ${failing.length - MAX_STEPS_SHOWN} more steps with the same kind of problem.`);
+    lines.push("Send only those steps again, corrected and in the same order. Do not repeat the steps that were fine.");
+    lines.push("Keep the same \"ref\" names so the later steps still point at them, and copy ids character for character from the workspace snapshot.");
+  }
+  if (moreToCome) {
+    const last = [...reading.steps].reverse().find(step => step.action);
+    lines.push(
+      failing.length
+        ? `The plan also stopped early${last ? ` (the last step I could read was ${stepName(last)})` : ""}. After the corrected steps, add the steps that were still missing, as short as you can.`
+        : `The plan stopped early${last ? `: the last step I could read was ${stepName(last)}` : ""}. Send only the steps that were still missing, as short as you can, and do not repeat the steps already written.`,
+    );
+  }
+  lines.push(`Put them in one block: ${AI_ACTION_PLAN_OPEN}{"actions":[…]}${AI_ACTION_PLAN_CLOSE}. Complete, valid JSON on a single line, no explanation and no apology.`);
+  return lines.join("\n");
+}
+
+/** A short name for a step, to tell whether two steps are the same one written twice. */
+function stepKey(raw: unknown): string {
+  if (!isRecord(raw)) return "";
+  const rawId = [raw.id, raw.action, raw.type, raw.tool].find((value): value is string => typeof value === "string") ?? "";
+  const params = stepParams(raw);
+  const first = (value: unknown) => (Array.isArray(value) && isRecord(value[0]) ? String(value[0].title ?? value[0].name ?? "") : "");
+  const label = params.ref ?? params.title ?? params.name ?? params.taskId ?? params.projectId ?? params.milestoneId ?? params.ideaId ?? first(params.tasks) ?? first(params.milestones) ?? "";
+  return `${normalizeActionId(rawId)}|${String(label)}`;
+}
+
+/**
+ * Puts the model's second attempt into the plan. The steps that were fine stay exactly as they were; the new
+ * versions take the places of the steps that could not be used (in order); anything extra is the rest of a plan
+ * that stopped early. Returns the whole list of steps, or null when the reply held no steps.
+ */
+export function mergeRepairedSteps(reading: PlanReading, fixedReply: string): { items: unknown[]; cutOff: boolean } | null {
+  let returned: { items: unknown[]; cutOff: boolean } | null = null;
+  for (const candidate of planCandidates(fixedReply)) {
+    const read = rawPlanFrom(candidate.raw);
+    if ("items" in read && read.items.length) { returned = read; break; }
+  }
+  if (!returned) return null;
+  const failing = reading.steps.filter(step => !step.action);
+  // The model sent the whole plan again instead of only the steps to fix: take it as it is.
+  if (returned.items.length > failing.length && reading.steps.length && stepKey(returned.items[0]) === stepKey(reading.steps[0].raw)) return returned;
+  const queue = [...returned.items];
+  const take = (step: PlanStep): unknown => {
+    if (queue.length === 0) return step.raw;
+    // The same number of steps back as steps to fix: they are the fixes, in order. Otherwise match by what the step is.
+    if (returned.items.length === failing.length) return queue.shift();
+    const key = stepKey(step.raw);
+    const at = key ? queue.findIndex(entry => stepKey(entry) === key) : -1;
+    return at >= 0 ? queue.splice(at, 1)[0] : step.raw;
+  };
+  const items = reading.steps.map(step => (step.action ? step.raw : take(step)));
+  const written = new Set(items.map(item => JSON.stringify(item)));
+  for (const extra of queue) if (!written.has(JSON.stringify(extra))) items.push(extra);
+  return { items, cutOff: returned.cutOff };
 }

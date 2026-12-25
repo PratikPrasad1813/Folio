@@ -4,15 +4,19 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { AlertTriangle, Check, CheckCircle2, ExternalLink, Eye, EyeOff, KeyRound, Play, RotateCcw, ShieldCheck, Trash2 } from "lucide-react";
 import { Modal, Spinner } from "@/components/ui";
 import { ModelBadges } from "@/components/ai/model-badges";
+import { OnDevicePanel } from "@/components/ai/on-device-panel";
+import { WebSearchPanel } from "@/components/ai/web-search-panel";
+import { CalendarAccessPanel } from "@/components/ai/calendar-access-panel";
 import { ProviderLogo } from "@/components/ai/provider-logo";
 import { isLocalMode } from "@/lib/desktop/local-mode";
+import { isDesktopRuntime } from "@/lib/desktop/runtime";
 import {
   fetchAIKeyStatus, listAIModels, providerOptions, removeAIKey, saveAIKey, testAIKey,
   type AIConnectionTest, type AIKeyStatus,
 } from "@/lib/folio-ai/byok-provider";
 import { apiKeyProblem, cleanApiKey, maskedKey } from "@/lib/folio-ai/key-rules";
 import type { ModelInfo } from "@/lib/folio-ai/model-info";
-import { BYOK_PROVIDERS, type BYOKProviderId, type BYOKProviderMeta } from "@/lib/folio-ai/provider-catalog";
+import { BYOK_PROVIDERS, isOnDeviceProviderId, type BYOKProviderId, type BYOKProviderMeta } from "@/lib/folio-ai/provider-catalog";
 
 function modelFor(status: AIKeyStatus | null, provider: BYOKProviderId): string {
   return status?.keys.find(key => key.provider === provider)?.model || BYOK_PROVIDERS[provider].defaultModel;
@@ -50,6 +54,8 @@ export function AISettingsModal({ onClose, onSaved }: { onClose: () => void; onS
   const chosen = models?.find(item => item.id === model.trim()) ?? null;
   const all = providerOptions();
   const recommended = all.find(item => item.recommendation);
+  const onDeviceActive = Boolean(status?.active && isOnDeviceProviderId(status.active.provider));
+  const showOnDevice = isDesktopRuntime();
 
   /** The live list: what the provider offers for this key today. */
   const loadModels = useCallback(async (target: BYOKProviderId, options: { apiKey?: string; fresh?: boolean; announce?: boolean } = {}) => {
@@ -93,7 +99,9 @@ export function AISettingsModal({ onClose, onSaved }: { onClose: () => void; onS
       .then(next => {
         if (cancelled) return;
         setStatus(next);
-        show(next.active?.provider ?? "anthropic", next);
+        // An on-computer model has no key form, so the provider list below starts on the usual first choice.
+        const first = next.active?.provider;
+        show(first && !isOnDeviceProviderId(first) ? first : "anthropic", next);
       })
       .catch(failure => { if (!cancelled) setLoadError(messageOf(failure)); });
     return () => { cancelled = true; };
@@ -152,6 +160,12 @@ export function AISettingsModal({ onClose, onSaved }: { onClose: () => void; onS
     }
   }
 
+  /** Something changed outside the key form (a model on this computer was switched on or off): tell the chat and look again. */
+  function refreshStatus() {
+    onSaved();
+    fetchAIKeyStatus().then(setStatus).catch(() => { /* the screen keeps what it had */ });
+  }
+
   const suggestions = models?.length ? models : option.models;
   const working = busy !== "" && busy !== "models";
 
@@ -164,7 +178,7 @@ export function AISettingsModal({ onClose, onSaved }: { onClose: () => void; onS
   );
 
   return (
-    <Modal title="AI Settings" subtitle="Folio AI runs on your own API key — Folio never has a shared key." onClose={onClose} className="fa-settings-modal">
+    <Modal title="AI Settings" subtitle={showOnDevice ? "Folio AI runs on this computer, or on your own API key. Folio never has a shared key." : "Folio AI runs on your own API key — Folio never has a shared key."} onClose={onClose} className="fa-settings-modal">
       <div className="fa-settings-body">
         {loadError && <p className="form-error" role="alert">{loadError}</p>}
         {vaultBlocked && <p className="form-error" role="alert">{status?.vaultMessage}</p>}
@@ -174,6 +188,8 @@ export function AISettingsModal({ onClose, onSaved }: { onClose: () => void; onS
             so Folio’s servers never see your key or your chats. Each request also carries a short summary of your workspace (project names, task titles and similar) so the AI can help, and that goes to the provider you chose.{status?.vaultMessage ? ` ${status.vaultMessage}` : ""}
           </p>
         )}
+        {showOnDevice && <OnDevicePanel onSaved={refreshStatus} onClose={onClose} />}
+        {onDeviceActive && <p className="fa-key-notice" role="note">Folio AI is using the model on this computer. Saving a key below switches to that provider instead.</p>}
         {recommended?.recommendation && (
           <aside className="fa2-recommend" aria-label={`Folio recommends ${recommended.shortLabel}`}>
             <div className="fa2-recommend-head">
@@ -246,6 +262,8 @@ export function AISettingsModal({ onClose, onSaved }: { onClose: () => void; onS
           <button type="button" className="pj-btn is-secondary is-sm" disabled={working || vaultBlocked || !canAsk} onClick={() => void runTest()}>{busy === "test" ? <Spinner size={13} /> : <Play size={13} />}Test connection</button>
           <button type="button" className="pj-btn is-primary is-sm" disabled={working || vaultBlocked || !status} onClick={() => void save()}>{busy === "save" ? <Spinner size={13} /> : <KeyRound size={14} />}{local ? "Use this" : "Save AI key"}</button>
         </div>
+        <CalendarAccessPanel />
+        <WebSearchPanel key={onDeviceActive ? "on-this-computer" : "with-account"} />
       </div>
     </Modal>
   );

@@ -45,7 +45,7 @@ import {
   withAttachmentNote,
   type Attachment,
 } from "@/lib/folio-ai/attachments";
-import { kindOfFile, readFile } from "@/lib/folio-ai/attachment-files";
+import { kindOfFile, readFile, readPdfAsText } from "@/lib/folio-ai/attachment-files";
 import { recallFiles, rememberFiles } from "@/lib/folio-ai/attachment-store";
 import {
   cancelActiveAITask,
@@ -59,6 +59,7 @@ import {
   subscribeToTaskRuntime,
 } from "@/lib/folio-ai/task-manager";
 import { analyseReply, stripProtocolBlocks, type AIQuestion } from "@/lib/folio-ai/intent-pipeline";
+import { eventsToUndo, markRemoved } from "@/lib/folio-ai/plan-preview";
 import {
   currentDaypart, deriveMood, moodForStyle, nextPokeMood, reactionToPlan, reactionToTask,
   serverDaypart, subscribeToDaypart,
@@ -268,10 +269,12 @@ export function FolioAIPanel({ userName }: { userName?: string }) {
         actions: { id: string; params: Record<string, unknown> }[];
         status: "pending" | "running" | "done" | "error";
         results?: AIActionResult[];
+        undoError?: string;
       }
     >
   >({});
   const [runningPlan, setRunningPlan] = useState<string | null>(null);
+  const [undoingPlan, setUndoingPlan] = useState<string | null>(null);
   const history = useAiConversations();
   const [, setHistoryLoading] = useState(false);
   const loadedConversation = useRef<string | null>(null);
@@ -622,9 +625,19 @@ export function FolioAIPanel({ userName }: { userName?: string }) {
       try {
         if (filesRef.current.length >= MAX_ATTACHMENTS) throw new Error(`Attach no more than ${MAX_ATTACHMENTS} files to one message.`);
         const kind = kindOfFile(file);
-        const problem = kind ? unsupportedAttachment(kind, info) : null;
+        // The desktop app reads the words out of a PDF itself when the model cannot open PDF files.
+        const readsWords = kind === "pdf" && pdfAsText;
+        const problem = kind && !readsWords ? unsupportedAttachment(kind, info) : null;
         if (problem) throw new Error(problem);
-        const next = [...filesRef.current, await readFile(file)];
+        let added: Attachment;
+        if (readsWords) {
+          const read = await readPdfAsText(file);
+          added = read.attachment;
+          if (read.note) setNotice(read.note);
+        } else {
+          added = await readFile(file);
+        }
+        const next = [...filesRef.current, added];
         checkRequestAttachments(next);
         updateFiles(next);
       } catch (error) {
@@ -634,6 +647,7 @@ export function FolioAIPanel({ userName }: { userName?: string }) {
     setReading(false);
   }
 
+  const pdfAsText = isDesktopRuntime() && info !== null && !info.pdf;
   const replying = generating && (activeConversationTask?.partialContent ?? "").trim().length > 0;
   const assistantState: AIAvatarState = deriveMood({
     reaction,
@@ -691,7 +705,9 @@ export function FolioAIPanel({ userName }: { userName?: string }) {
 
   async function saveIdentity(next: AIPreferences) {
     try {
-      const response = await fetch("/api/ai/preferences", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(next) });
+      // Only what this form edits is sent, so it never undoes a choice made elsewhere (such as the calendar permission).
+      const identity = { assistantName: next.assistantName, presentation: next.presentation, style: next.style };
+      const response = await fetch("/api/ai/preferences", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(identity) });
       const body = await response.json();
       if (!response.ok) throw new Error(body.error || "Couldn’t save assistant preferences.");
       setPrefs(body.preferences); setPrefsInitialized(true); setOnboarding(false); setPrefsError("");
@@ -740,6 +756,56 @@ export function FolioAIPanel({ userName }: { userName?: string }) {
       }),
       { role: "user", content: newest, ...(newestFiles.length ? { attachments: newestFiles } : {}) },
     ];
+  }
+
+  /** Takes back the calendar events a plan added. It is the person's own click, so it does not go through the AI. */
+  async function undoCalendarEvents(messageId: string) {
+    const results = plans[messageId]?.results;
+    const added = eventsToUndo(results);
+    if (!results || !added.length || undoingPlan || runningPlan) return;
+    setUndoingPlan(messageId);
+    setPlans(current => ({ ...current, [messageId]: { ...current[messageId], undoError: undefined } }));
+    const taskId = messagesRef.current.find(m => m.id === messageId)?.taskId;
+    const removed: number[] = [];
+    let problem = "";
+    try {
+      for (const event of added) {
+        try {
+          const response = await fetch(`/api/integrations/google/events/${encodeURIComponent(event.id)}`, { method: "DELETE" });
+          // "Not found" or "gone" means it was already deleted in Google Calendar, which is what Undo wants.
+          if (response.ok || response.status === 404 || response.status === 410) removed.push(event.index);
+          else problem = (await response.json().catch(() => null))?.error || "Google Calendar did not remove the event.";
+        } catch {
+          problem = "Folio could not reach Google Calendar. Check your internet connection.";
+        }
+      }
+      const next = markRemoved(results, removed);
+      const left = added.length - removed.length;
+      const undoError = left ? `${left === 1 ? "One event is" : `${left} events are`} still in your calendar. ${problem} Try Undo again, or delete ${left === 1 ? "it" : "them"} in Google Calendar.` : undefined;
+      setPlans(current => ({ ...current, [messageId]: { ...current[messageId], results: next, undoError } }));
+      if (!removed.length) return;
+      setMessages(current => current.map(m => (m.id === messageId ? { ...m, results: next } : m)));
+      window.dispatchEvent(new CustomEvent("folio:workspace-sync"));
+
+      if (taskId) {
+        await fetch(`/api/ai/tasks/${encodeURIComponent(taskId)}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ results: next }),
+        }).catch(() => {});
+      }
+      // Said in the chat too, so Folio AI knows the events are gone when the person asks again.
+      const noteContent = `I removed ${removed.length === 1 ? "the event" : `${removed.length} events`} this plan had added to your Google Calendar.`;
+      const note: AIMessage = { id: crypto.randomUUID(), role: "assistant", content: noteContent, createdAt: Date.now(), generationStatus: "complete" };
+      setMessages(current => [...current, note]);
+      if (history.activeId) {
+        void history.append(history.activeId, [
+          { id: note.id, role: "assistant", content: noteContent, generationStatus: "complete" },
+        ]).catch(() => {});
+      }
+    } finally {
+      setUndoingPlan(null);
+    }
   }
 
   async function executePlan(messageId: string, actions: { id: string; params: Record<string, unknown> }[]) {
@@ -1382,6 +1448,9 @@ export function FolioAIPanel({ userName }: { userName?: string }) {
                         results={plan.results}
                         names={itemNames}
                         onExecute={(id, actions) => void executePlan(id, actions)}
+                        onUndo={id => void undoCalendarEvents(id)}
+                        undoing={undoingPlan === message.id}
+                        undoError={plan.undoError}
                       />
                     )}
                     {message.role === "assistant" && message.content && (
@@ -1439,6 +1508,7 @@ export function FolioAIPanel({ userName }: { userName?: string }) {
               canSend={modelState === "ready" && !busy}
               generating={generating}
               files={files}
+              pdfAsText={pdfAsText}
               reading={reading}
               info={info}
               thinking={thinking}

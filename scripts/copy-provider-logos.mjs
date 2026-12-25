@@ -6,7 +6,7 @@
  *
  * The names match `logo` in src/lib/folio-ai/provider-catalog.ts. A full-colour
  * drawing is used where there is one; the rest are drawn in the text colour.
- * A logo the package does not have is kept in scripts/logos.
+ * A logo the package does not have is kept in scripts/logos (Folio AI's own mark is one of them).
  * The logos remain the trademarks of their owners.
  */
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";

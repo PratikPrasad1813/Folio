@@ -467,6 +467,8 @@ export const folioAiPreferences = pgTable("folio_ai_preferences", {
   style: text("style").notNull().default("friendly"),
   modelPreference: text("model_preference").notNull().default("automatic"),
   selectedModelId: text("selected_model_id"),
+  /** What Folio AI may do with Google Calendar: "off" (default), "read" or "write". */
+  calendarAccess: text("calendar_access").notNull().default("off"),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 }, (t) => [
@@ -474,6 +476,7 @@ export const folioAiPreferences = pgTable("folio_ai_preferences", {
   check("folio_ai_preferences_presentation_chk", sql`${t.presentation} in ('feminine', 'masculine', 'neutral', 'custom')`),
   check("folio_ai_preferences_style_chk", sql`${t.style} in ('professional', 'friendly', 'concise', 'motivational', 'calm')`),
   check("folio_ai_preferences_model_chk", sql`${t.modelPreference} in ('automatic', 'lightweight', 'balanced', 'high')`),
+  check("folio_ai_preferences_calendar_chk", sql`${t.calendarAccess} in ('off', 'read', 'write')`),
 ]);
 
 // Persistent AI conversation history, scoped to the owning Folio user. Message

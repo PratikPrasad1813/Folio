@@ -25,6 +25,8 @@ jobs:
       - name: Verify lint, offline sync, local search, and desktop export
         env:
           NEXT_PUBLIC_FOLIO_API_URL: ${{ vars.NEXT_PUBLIC_FOLIO_API_URL }}
+          NEXT_PUBLIC_FOLIO_GOOGLE_DESKTOP_CLIENT_ID: ${{ vars.NEXT_PUBLIC_FOLIO_GOOGLE_DESKTOP_CLIENT_ID }}
+          NEXT_PUBLIC_FOLIO_GOOGLE_DESKTOP_CLIENT_SECRET: ${{ vars.NEXT_PUBLIC_FOLIO_GOOGLE_DESKTOP_CLIENT_SECRET }}
         run: |
           npm run lint
           node scripts/check-vercelignore.mjs
@@ -99,6 +101,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NEXT_PUBLIC_FOLIO_API_URL: ${{ vars.NEXT_PUBLIC_FOLIO_API_URL }}
+          NEXT_PUBLIC_FOLIO_GOOGLE_DESKTOP_CLIENT_ID: ${{ vars.NEXT_PUBLIC_FOLIO_GOOGLE_DESKTOP_CLIENT_ID }}
+          NEXT_PUBLIC_FOLIO_GOOGLE_DESKTOP_CLIENT_SECRET: ${{ vars.NEXT_PUBLIC_FOLIO_GOOGLE_DESKTOP_CLIENT_SECRET }}
         with:
           tagName: ${{ github.ref_name }}
           releaseName: "Folio ${{ github.ref_name }}"
@@ -110,6 +114,8 @@ jobs:
         if: "!startsWith(github.ref, 'refs/tags/v')"
         env:
           NEXT_PUBLIC_FOLIO_API_URL: ${{ vars.NEXT_PUBLIC_FOLIO_API_URL }}
+          NEXT_PUBLIC_FOLIO_GOOGLE_DESKTOP_CLIENT_ID: ${{ vars.NEXT_PUBLIC_FOLIO_GOOGLE_DESKTOP_CLIENT_ID }}
+          NEXT_PUBLIC_FOLIO_GOOGLE_DESKTOP_CLIENT_SECRET: ${{ vars.NEXT_PUBLIC_FOLIO_GOOGLE_DESKTOP_CLIENT_SECRET }}
         run: npx tauri build ${{ matrix.args }}
 
       # Individual, directly downloadable installers — no zip bundles. Each

@@ -5,6 +5,8 @@
  * Pure and free of React, so it can be tested on its own. It never changes the plan; it only describes it.
  */
 import { ACTION_BY_ID } from "./actions";
+import { eventWhen } from "./calendar-access";
+import type { AIActionResult } from "./types";
 
 export type PlanActionLike = { id: string; params: Record<string, unknown> };
 
@@ -17,7 +19,7 @@ export interface PreviewLine {
 
 export interface PreviewStep {
   key: string;
-  kind: "project" | "milestones" | "tasks" | "subtasks" | "other";
+  kind: "project" | "milestones" | "tasks" | "subtasks" | "events" | "other";
   heading: string;
   lines: PreviewLine[];
   /** True when the step adds to a project that this same plan creates, so it is drawn inside that project. */
@@ -31,6 +33,7 @@ export interface PlanCounts {
   milestones: number;
   tasks: number;
   subtasks: number;
+  events: number;
   other: number;
 }
 
@@ -61,7 +64,7 @@ const refKey = (value: string) => value.replace(/^\$/, "").replace(/\.id$/, "").
 
 /** How many of each thing the plan makes, for the card's one-line summary. */
 export function countPlan(actions: PlanActionLike[]): PlanCounts {
-  const counts: PlanCounts = { projects: 0, milestones: 0, tasks: 0, subtasks: 0, other: 0 };
+  const counts: PlanCounts = { projects: 0, milestones: 0, tasks: 0, subtasks: 0, events: 0, other: 0 };
   const subtasksIn = (list: unknown) => (Array.isArray(list) ? list.reduce((sum: number, item) => sum + (isRecord(item) && Array.isArray(item.subtasks) ? item.subtasks.length : 0), 0) : 0);
   for (const { id, params } of actions) {
     if (id === "create_project" || id === "convert_idea") counts.projects++;
@@ -70,6 +73,7 @@ export function countPlan(actions: PlanActionLike[]): PlanCounts {
     else if (id === "create_task") { counts.tasks++; counts.subtasks += Array.isArray(params.subtasks) ? params.subtasks.length : 0; }
     else if (id === "create_tasks") { counts.tasks += Array.isArray(params.tasks) ? params.tasks.length : 0; counts.subtasks += subtasksIn(params.tasks); }
     else if (id === "create_subtasks") counts.subtasks += Array.isArray(params.titles) ? params.titles.length : 0;
+    else if (id === "create_calendar_event") counts.events++;
     else counts.other++;
   }
   return counts;
@@ -83,12 +87,18 @@ export function summarisePlan(actions: PlanActionLike[]): string {
   add(counts.milestones, "milestone", "milestones");
   add(counts.tasks, "task", "tasks");
   add(counts.subtasks, "sub-task", "sub-tasks");
+  add(counts.events, "calendar event", "calendar events");
   add(counts.other, "other change", "other changes");
   return parts.join(" · ") || `${actions.length} step${actions.length === 1 ? "" : "s"}`;
 }
 
-/** Describes every step of a plan. `names` maps ids of existing items to their names, so "update task" reads as the task's title. */
-export function describePlan(actions: PlanActionLike[], names: ReadonlyMap<string, string> = new Map()): PreviewStep[] {
+const UNNAMED_EVENT = "An event in your Google Calendar";
+
+/**
+ * Describes every step of a plan. `names` maps ids of existing items (and calendar events) to their names, so
+ * "update task" reads as the task's title. `timezone` is the person's, used to show when a calendar event is.
+ */
+export function describePlan(actions: PlanActionLike[], names: ReadonlyMap<string, string> = new Map(), timezone = "UTC"): PreviewStep[] {
   const refNames = new Map<string, string>();
   const projectRefs = new Set<string>();
   let lastProject = "";
@@ -140,6 +150,30 @@ export function describePlan(actions: PlanActionLike[], names: ReadonlyMap<strin
     };
 
     switch (action.id) {
+      case "create_calendar_event": {
+        const chips = [eventWhen(params.start, params.end, params.allDay, timezone), text(params.location, 40)].filter(Boolean);
+        const line: PreviewLine = { text: text(params.title, 120) || "Untitled event", chips, note: text(params.description, 140) || undefined };
+        const last = steps[steps.length - 1];
+        // A planned day is several events in a row: they are listed together.
+        if (last?.kind === "events") {
+          last.lines.push(line);
+          last.heading = `Google Calendar events (${last.lines.length})`;
+        } else {
+          steps.push({ ...base, kind: "events", heading: "Google Calendar event", nested: false, lines: [line] });
+        }
+        break;
+      }
+      case "update_calendar_event":
+      case "delete_calendar_event": {
+        const chips: string[] = [];
+        if (params.title) chips.push(`new title: ${text(params.title, 60)}`);
+        const when = eventWhen(params.start, params.end, params.allDay, timezone);
+        if (when) chips.push(`moves to ${when}`);
+        if (params.location) chips.push(`place: ${text(params.location, 40)}`);
+        if (params.description) chips.push("new description");
+        steps.push({ ...base, kind: "other", heading: definition?.label ?? action.id, nested: false, lines: [{ text: names.get(String(params.eventId ?? "")) ?? UNNAMED_EVENT, chips }] });
+        break;
+      }
       case "create_project": {
         const name = text(params.name, 100) || "Untitled project";
         lastProject = name;
@@ -201,3 +235,21 @@ export function describePlan(actions: PlanActionLike[], names: ReadonlyMap<strin
   });
   return steps;
 }
+
+/** The calendar events that running this plan added and that are still there, so they can be taken back. */
+export function eventsToUndo(results: AIActionResult[] | undefined): { index: number; id: string }[] {
+  const found: { index: number; id: string }[] = [];
+  (results ?? []).forEach((result, index) => {
+    if (!result.ok || result.actionId !== "create_calendar_event" || !isRecord(result.result)) return;
+    const { id, removed } = result.result;
+    if (typeof id === "string" && id && removed !== true) found.push({ index, id });
+  });
+  return found;
+}
+
+/** The results, with the steps at these positions noted as taken back. */
+export function markRemoved(results: AIActionResult[], indexes: number[]): AIActionResult[] {
+  return results.map((result, index) => (indexes.includes(index) && isRecord(result.result) ? { ...result, result: { ...result.result, removed: true } } : result));
+}
+
+export const wasRemoved = (result: AIActionResult): boolean => isRecord(result.result) && result.result.removed === true;

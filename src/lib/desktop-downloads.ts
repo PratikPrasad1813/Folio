@@ -3,7 +3,7 @@
  * src-tauri/Cargo.toml and package.json - the installer file names below are
  * produced from it by the release workflow (git tag v<version>).
  */
-export const DESKTOP_APP_VERSION = "3.1.1";
+export const DESKTOP_APP_VERSION = "3.2.0";
 /** How the release is named in the product and its pages: "3.1" for 3.1.0, "3.1.1" for 3.1.1. */
 export const RELEASE_LABEL = DESKTOP_APP_VERSION.replace(/\.0$/, "");
 const V = DESKTOP_APP_VERSION;

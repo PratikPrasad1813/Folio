@@ -54,6 +54,8 @@ export const chapters = [
     sections: [
       ["google-warning", "“Not verified” warning"],
       ["desktop-google", "Connecting from the desktop app"],
+      ["local-google", "Calendar without an account"],
+      ["ai-calendar", "Folio AI and your calendar"],
       ["google-setup", "Google Cloud setup"],
       ["sync-engine", "Incremental synchronization"],
       ["sync-resilience", "Errors and recovery"],
@@ -68,6 +70,8 @@ export const chapters = [
       ["byok-api", "BYOK provider configuration and limits"],
       ["ai-models", "Models, attachments and thinking levels"],
       ["ai-local-user", "Folio local user (desktop)"],
+      ["ai-ondevice", "Folio AI on your computer"],
+      ["ai-search", "Web search"],
       ["ai-keys", "How your API key is protected"],
       ["ai-planning", "How Folio AI plans your work"],
       ["ai-reliability", "When a reply is slow or fails"],
@@ -492,7 +496,7 @@ export async function destroySession() {
 const tauriConfig = `{
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Folio",
-  "version": "3.1.1",
+  "version": "3.2.0",
   "identifier": "com.folio.workspace",
   "build": {
     "beforeBuildCommand": "npm run build:desktop",
@@ -1025,7 +1029,7 @@ function milestoneProgress(milestone: Milestone, tasks: Task[]) {
 
             {chapterId === "calendar-sync" && (
             <section id="calendar-sync" className="scroll-mt-24">
-              <ChapterTitle number="05" title="Native Google Calendar Bi-Directional Synchronization" lead="Calendar integration is an explicit, revocable OAuth capability. Folio first requests calendar read access; event-write access is a separate incremental grant. The server stores encrypted credentials and a bounded mirror of selected calendars and events." />
+              <ChapterTitle number="05" title="Native Google Calendar Bi-Directional Synchronization" lead="Calendar integration is an explicit, revocable OAuth capability. Folio first requests calendar read access; event-write access is a separate incremental grant. For an account, the server stores encrypted credentials and a bounded mirror of selected calendars and events; for a Folio local user, the desktop app keeps the key on the computer and talks to Google itself." />
               <SectionTitle id="google-warning">“Google hasn’t verified this app”: why it appears and how to continue</SectionTitle>
               <p className="leading-8">When you connect Google Calendar, Google shows a warning screen before its permission page. The cause is Google’s app review, called <strong>verification</strong>. An app that asks to read people’s calendars has to pass it, and Folio is an independent open-source project that has not completed it yet. Until an app is verified, Google puts this screen in front of it for every account, whatever the app actually does. The screen is about the review status; it does not mean Google found a problem. Folio’s code is public, so you can read exactly what it does and which permissions it asks for in <code>src/lib/google.ts</code>.</p>
               <p className="mt-4 leading-8">Because the screen worries people who do not know why it appears, Folio never sends anyone to Google without explaining it first. Pressing <strong>Connect Google Calendar</strong> opens a page that says what Google will show, which buttons to press, what Folio can and cannot see, and how to undo it. Nothing is sent to Google until you press <strong>Continue to Google</strong> (web) or <strong>Continue in my browser</strong> (desktop).</p>
@@ -1067,6 +1071,29 @@ function milestoneProgress(milestone: Milestone, tasks: Task[]) {
               </ol>
               <p className="leading-8">Redirects use the public address of the site: <code>NEXT_PUBLIC_APP_URL</code> or <code>APP_URL</code> first, then the forwarded host, then the <code>Host</code> header (ignoring <code>0.0.0.0</code>), and only then the request address. This matters on hosts such as Render, where the server sees its own internal address (<code>0.0.0.0:10000</code>); earlier versions could send people back to that unreachable address after Google.</p>
 
+              <SectionTitle id="local-google">Google Calendar without an account (Folio local user)</SectionTitle>
+              <p className="leading-8">A Folio local user can connect Google Calendar too, and nothing about it goes to Folio’s server or database. The desktop app does the whole job itself:</p>
+              <ol className="my-4 list-decimal space-y-2 pl-6 leading-7">
+                <li>Choose <strong>Connect Google Calendar</strong>, read the explanation and continue. Google opens in your usual web browser.</li>
+                <li>After you allow it, Google sends a one-time code back to <strong>this computer only</strong>: a temporary address on <code>127.0.0.1</code> that Folio listens on for at most ten minutes, protected with a random check value and PKCE. The browser then says you can close the page.</li>
+                <li>The lasting Google key is kept in the computer’s password store (Windows Credential Manager, macOS Keychain or the Linux secret service, with a private file as the fallback when none exists).</li>
+                <li>Events are read from Google and written to Google directly from your computer.</li>
+              </ol>
+              <p className="leading-8">To disconnect, use <strong>Settings → Integrations → Manage connection → Disconnect Google Calendar</strong>. <strong>Delete my data</strong> also removes the key and asks Google to forget the permission. Your events in Google Calendar are not deleted. Calendar reminders are the one thing that still needs an account, because they are worked out by the server.</p>
+              <Callout kind="Note" title="If it says this copy has no Google connection">
+                A desktop app can only offer this if it was built with a Google <em>Desktop app</em> client (see <em>Google Cloud configuration</em> below). Without one, the calendar screens say so, and the rest of Folio works as before.
+              </Callout>
+
+              <SectionTitle id="ai-calendar">Folio AI and your calendar</SectionTitle>
+              <p className="leading-8">Folio AI cannot see your calendar until you allow it. Open the Folio AI panel, then <strong>AI Settings → Google Calendar</strong>, and choose:</p>
+              <ul className="mt-3 list-disc space-y-2 pl-6 leading-8">
+                <li><strong>Off</strong> (the starting choice): Folio AI is not shown your events and cannot change them.</li>
+                <li><strong>Read</strong>: it sees the events of the coming week and plans around them, but changes nothing.</li>
+                <li><strong>Read and write</strong>: it can also add, move and delete events. You must also have allowed event writing on Google’s screen; if you connected for reading only, the panel offers <strong>Allow adding events</strong>.</li>
+              </ul>
+              <p className="mt-4 leading-8">With <strong>Read and write</strong> you can ask, for example, <em>“Plan my day tomorrow”</em>. Folio AI puts time blocks in the free gaps and shows every event, with its time, on a plan card. <strong>Nothing changes until you press Approve.</strong> Events it adds go into your main calendar, carry the note “Added by Folio AI”, and appear in Folio’s Calendar as well as in Google Calendar. Afterwards the card has <strong>Undo calendar events</strong>, which removes the events that plan added. Undo does not bring back events a plan changed or deleted, so check the card before approving those.</p>
+              <p className="mt-4 leading-8">With a cloud AI, the events Folio AI is shown are sent to your provider with your message. With Folio AI on your computer, they are not sent to any AI company. The choice is checked again when a plan is carried out, so an AI that asks for something you did not allow is refused.</p>
+
               <SectionTitle id="google-setup">Google Cloud configuration and scopes</SectionTitle>
               <ol className="my-5 list-decimal space-y-2 pl-6 leading-7">
                 <li>Create a Google Cloud project, enable Google Calendar API, and configure the OAuth consent screen with an accurate app name, privacy policy, support contact, and requested scopes.</li>
@@ -1074,7 +1101,9 @@ function milestoneProgress(milestone: Milestone, tasks: Task[]) {
                 <li>Set <code>GOOGLE_CLIENT_ID</code> and <code>GOOGLE_CLIENT_SECRET</code> on the server only. Use HTTPS in production and keep provider credentials out of client bundles.</li>
                 <li>On initial connect, Folio requests <code>https://www.googleapis.com/auth/calendar.readonly</code>. When the user enables writes, it requests the incremental <code>https://www.googleapis.com/auth/calendar.events</code> scope separately.</li>
                 <li>Publish the consent screen or add test accounts as required by the project’s publishing state and Google’s current verification policy. Until the app is verified, people will see Google’s “not verified” screen (explained above).</li>
+                <li>For the desktop app’s local user, also create an OAuth client of type <strong>Desktop app</strong> in the same project. Set <code>NEXT_PUBLIC_FOLIO_GOOGLE_DESKTOP_CLIENT_ID</code> and <code>NEXT_PUBLIC_FOLIO_GOOGLE_DESKTOP_CLIENT_SECRET</code> when you build the desktop app. For releases built by GitHub, add them under the repository’s <strong>Settings → Secrets and variables → Actions → Variables</strong>.</li>
               </ol>
+              <p className="leading-8">These two values are built into the app, so anyone who has the app can read them. Google’s guidance for installed apps expects this and does not treat a desktop client’s secret as confidential; PKCE and the one-time local address protect the sign-in. Never put the web client’s <code>GOOGLE_CLIENT_SECRET</code> there.</p>
               <p className="leading-8">Read-only first is a least-privilege product decision. The scope change is reflected in <code>writeEnabled</code>; event create/update endpoints refuse writes if permission has not been granted. Explain the scope at the point of consent and provide a disconnect action that revokes provider access and clears local secrets.</p>
 
               <SectionTitle id="sync-engine">Incremental delta sync and conflict model</SectionTitle>
@@ -1110,10 +1139,10 @@ connection revoked, clear access token, and ask the user to reconnect.`}/>
 
             {chapterId === "ai" && (
             <section id="ai" className="scroll-mt-24">
-              <ChapterTitle number="06" title="Folio AI & BYOK providers" lead={`Folio AI streams responses from the user's own key, from any of ${CLOUD_PROVIDER_COUNT} AI providers, through an authenticated server route (or straight from the device for Folio local users), holds no central provider credential, and applies consequential workspace edits only through validated, reviewable actions.`} />
+              <ChapterTitle number="06" title="Folio AI & BYOK providers" lead={`Folio AI streams responses from the user's own key, from any of ${CLOUD_PROVIDER_COUNT} AI providers, through an authenticated server route (or straight from the device for Folio local users), or answers on your own computer with Folio AI (desktop app). It holds no central provider credential, and applies consequential workspace edits only through validated, reviewable actions.`} />
               <SectionTitle id="ambient-ai">Ambient context and privacy boundary</SectionTitle>
               <p className="leading-8">Useful context can include active project goals, unfinished tasks, due dates, recent activity, and upcoming calendar events. Assemble only the smallest relevant subset for the user’s request, with explicit limits on record count and character length. Remove unrelated personal fields and never include session cookies, OAuth credentials, or hidden system metadata. Context should carry stable IDs when proposing actions so the executor can resolve and validate targets rather than trusting model-generated names.</p>
-              <p className="mt-4 leading-8">Folio sends the current prompt and a bounded subset of relevant workspace context from the authenticated server route to the AI provider the user connected in AI Settings ({CLOUD_PROVIDER_NAMES}). Conversation history, task progress, and Folio usage accounting remain associated with the signed-in Folio account. The server holds no shared provider credential; each request carries the user&rsquo;s own key in authenticated headers. Tell users clearly that prompts are sent to their chosen provider, avoid putting secrets in prompts, and do not describe the inference as private or on-device.</p>
+              <p className="mt-4 leading-8">Folio sends the current prompt and a bounded subset of relevant workspace context from the authenticated server route to the AI provider the user connected in AI Settings ({CLOUD_PROVIDER_NAMES}). Conversation history, task progress, and Folio usage accounting remain associated with the signed-in Folio account. The server holds no shared provider credential; each request carries the user&rsquo;s own key in authenticated headers. This paragraph is about cloud providers: tell users clearly that prompts are sent to their chosen provider, avoid putting secrets in prompts, and do not describe cloud replies as private or on-device. Folio AI on your computer is different and has its own section below.</p>
               <p className="mt-4 leading-8">Action proposals should be structured, schema-validated, previewable, and idempotent where possible. Treat model output as untrusted text, not executable code. Every action must pass ordinary authorization and domain checks; the model never gets direct database access or permission to bypass confirmation.</p>
 
               <SectionTitle id="prompt-design">Task decomposition and estimation prompts</SectionTitle>
@@ -1166,7 +1195,7 @@ POST   /api/ai/keys/test            // { provider, model?, apiKey? } -> { ok, la
 POST   /api/ai/keys/models          // { provider, apiKey? } -> { models: [{ id, label }] }`}/>
               <p className="mt-4 leading-8">The <code>/api/ai/generate</code> route authenticates the Folio user, accepts only a bounded message context, requires an active owned task, and atomically claims that task before contacting the user’s provider. This makes the provider request one-shot per task, preventing duplicate retries from generating extra upstream calls. The route converts the provider’s native stream into provider-neutral server-sent events for the browser, propagates cancellation, and passes on the token counts the provider reports so the chat can show how long a reply is. A structured companion endpoint, <code>/api/ai/plan</code>, calls <code>executeWorkspaceAI</code> in <code>src/lib/folio-ai/byok-service.ts</code> to return a validated JSON plan with an <code>intent</code> of <code>create_task</code>, <code>create_project</code>, <code>decompose_goal</code>, or <code>plan_schedule</code>.</p>
               <p className="mt-4 leading-8">Folio does not count or limit AI usage. Every request runs on the person’s own provider key, so rate limits and billing are between that person and their provider. Folio only keeps a single request a sensible size (see <code>src/lib/folio-ai/config.ts</code>): a prompt is capped at 8,000 characters, conversation context is bounded to the most recent 16 messages (24,000 characters), a request fits within a 32,000-token context window (40,000 total request tokens including up to 8,192 output tokens, falling back through a 4,096 / 2,048 token ladder if a model caps output lower), and <code>GET /api/ai/usage</code> is kept only so desktop apps older than V1.5 keep working; it always answers “nothing used, no limit” and stores nothing.</p>
-              <p className="mt-4 leading-8">Prompts, bounded workspace context, and generated text are sent to the user’s chosen provider for inference. Conversation messages and task progress are stored by Folio for the signed-in user. Follow the provider’s current data-use terms; do not promise that third-party processing is private or on-device. Keep credentials and unrelated sensitive data out of prompts. Hosted inference does not depend on WebGPU, local model downloads, or a device-memory threshold, so the same interface can be used from mobile browsers.</p>
+              <p className="mt-4 leading-8">Prompts, bounded workspace context, and generated text are sent to the user’s chosen provider for inference. Conversation messages and task progress are stored by Folio for the signed-in user. Follow the provider’s current data-use terms; do not promise that third-party processing is private or on-device. Keep credentials and unrelated sensitive data out of prompts. Cloud AI does not depend on WebGPU, local model downloads, or a device-memory threshold, so the same interface can be used from mobile browsers.</p>
               <p className="mt-4 leading-8">Streaming responses are partial until the server closes the stream. Preserve incomplete output, never execute a partial action plan, and only invoke workspace actions after the complete response passes the existing action-plan validation and user confirmation flow. When a prompt or its context will not fit the configured budget, ask the user to start a new chat or split the request into smaller prompts. Automatic scrolling must pause as soon as the user scrolls away from the newest message.</p>
 
               <SectionTitle id="ai-models">Models, attachments and thinking levels</SectionTitle>
@@ -1176,8 +1205,36 @@ POST   /api/ai/keys/models          // { provider, apiKey? } -> { models: [{ id,
 
               <SectionTitle id="ai-local-user">Folio local user (desktop)</SectionTitle>
               <p className="leading-8">The first time the desktop app opens, a person can sign in with email, Google or GitHub to sync with the web, or choose <strong>Folio local user</strong>. A local user has no account: projects, tasks, ideas, the profile and AI chats live in the app&rsquo;s SQLite database on that computer only, and nothing is queued for sync. Internet is needed only for Folio AI, and the request goes <strong>straight from the computer to the AI provider</strong>: the key is read from the computer&rsquo;s password store (Windows Credential Manager, macOS Keychain or the Linux secret service, with a private file as the fallback when none exists), so no Folio server ever sees the key, the chat or the workspace. The same engine that serves signed-in users (reply streaming, action plans and their review step, search and the plain-English provider errors) runs on the device through a local API layer, so replies behave the same in both modes.</p>
-              <p className="mt-4 leading-8">Calendar and reminders need an account, so local users see a clear note instead. Signing in to an account later never moves work silently: the app asks whether to add the work on this computer to the account. <strong>Delete my data</strong> in Settings erases the local database, attached-file copies and saved keys.</p>
+              <p className="mt-4 leading-8">A local user gets the same first-run questions (time zone, country and so on) as an account, and Google Calendar works too (see <em>Calendar without an account</em> in chapter 5). Only reminders need an account, so local users see a clear note there. Signing in to an account later never moves work silently: the app asks whether to add the work on this computer to the account. <strong>Delete my data</strong> in Settings erases the local database, attached-file copies and saved keys, and disconnects Google Calendar.</p>
               <p className="mt-4 leading-8">{LOCAL_PROVIDER_NAMES} are optional. If one is installed and running, a local user can pick it and no provider receives their prompts. If it is not installed, the app says so in plain words and points to the cloud providers, which Folio AI works fine with.</p>
+
+              <SectionTitle id="ai-ondevice">Folio AI on your computer (desktop app)</SectionTitle>
+              <p className="leading-8">The desktop app can run an AI on your own computer: no key, no account, and no internet after the download. Open <strong>AI Settings → Folio AI on this computer</strong>, download a model, then press <strong>Use this</strong>.</p>
+              <div className="my-6 overflow-x-auto rounded-xl border border-slate-800">
+                <table className="w-full min-w-[560px] text-left text-sm">
+                  <thead className="bg-slate-900 text-xs uppercase tracking-wide text-slate-400"><tr><th className="p-3">Model</th><th className="p-3">Built on</th><th className="p-3">Download</th><th className="p-3">Memory needed</th><th className="p-3">Can it read pictures?</th></tr></thead>
+                  <tbody className="divide-y divide-slate-800">
+                    <tr><th className="whitespace-nowrap p-3 text-violet-200">Folio AI</th><td className="p-3 text-slate-400">Google Gemma 4 E2B (Apache 2.0)</td><td className="p-3 text-slate-400">About 4 GB</td><td className="p-3 text-slate-400">About 6 GB</td><td className="p-3 text-slate-400">Yes</td></tr>
+                    <tr><th className="whitespace-nowrap p-3 text-violet-200">Folio AI Lite</th><td className="p-3 text-slate-400">Google Gemma 3 1B (Gemma Terms of Use)</td><td className="p-3 text-slate-400">About 0.8 GB</td><td className="p-3 text-slate-400">About 3 GB</td><td className="p-3 text-slate-400">No</td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <p className="leading-8">Folio does not retrain these models; it gives them its own instructions. Both are small. They make more mistakes than large cloud models, and Lite makes the most, so it asks you to confirm that you understand this before it downloads. Folio still checks every change and asks you to approve it. Both keep to your work in Folio: if you ask about something else, they answer briefly and bring you back.</p>
+              <ul className="mt-3 list-disc space-y-2 pl-6 leading-8">
+                <li><strong>Computers.</strong> A 64-bit Windows, Mac or Linux computer. Folio tells you if yours has too little memory. The first start can take a minute.</li>
+                <li><strong>What is downloaded.</strong> The engine that runs the model (llama.cpp, from GitHub) and the model files (from Hugging Face). Folio checks each file before using it, and a stopped download carries on where it left off. The engine runs as a small helper program that only this computer can reach.</li>
+                <li><strong>PDF files and pictures.</strong> Folio AI reads the words in a PDF (up to 12 MB) and can read pictures. A small model has little room, so a long file is cut: roughly 4 to 6 pages for Folio AI and 1 to 2 for Lite. It tells you when part was left out. A scanned PDF has no words to read; attach its pages as pictures to Folio AI instead.</li>
+                <li><strong>Privacy.</strong> Your messages are answered on your computer and are not sent to any AI company. If you are signed in to an account, chats and changes are still saved to it as usual.</li>
+                <li><strong>Removing it.</strong> Press <strong>Remove files</strong> in AI Settings. If you uninstall Folio, tick <strong>Delete the application data</strong>, or the large model files stay on your disk.</li>
+              </ul>
+
+              <SectionTitle id="ai-search">Web search</SectionTitle>
+              <p className="leading-8">Folio AI can look up current things, such as news, prices or opening hours, if you add your own search key from <strong>Tavily</strong> or <strong>Brave Search</strong> in <strong>AI Settings → Web search</strong>. It works with cloud AI and with Folio AI on your computer. Without a key, Folio AI cannot search the web.</p>
+              <ul className="mt-3 list-disc space-y-2 pl-6 leading-8">
+                <li><strong>Only the search words leave.</strong> The AI writes a few words to search for; your projects, chats and files are not sent to the search service. Search words can contain details from your question, so do not ask it to search for secrets.</li>
+                <li><strong>Where the search runs.</strong> With an account and a cloud AI, Folio’s server makes the search and keeps your search key encrypted like your AI key. As a local user, or with Folio AI on your computer, your computer searches directly and keeps the key in its password store, so a key added on the website is not used there.</li>
+                <li><strong>Limits.</strong> At most two searches for one reply. The search service’s own free allowance, price and terms apply.</li>
+              </ul>
 
               <SectionTitle id="ai-keys">How your API key is protected</SectionTitle>
               <p className="leading-8">Your key is the one secret in Folio AI that costs real money if it leaks, so it is treated like a password.</p>
@@ -1192,13 +1249,13 @@ POST   /api/ai/keys/models          // { provider, apiKey? } -> { models: [{ id,
               <p className="mt-4 leading-8"><strong>The honest limit.</strong> Folio’s server has to open your key to call your provider, so anyone who controls both the server’s secret and its database could read it. That is why the secret lives in the server’s environment and not in the database. Use a key with a spending limit where your provider allows one, and rotate it if you suspect it leaked.</p>
 
               <SectionTitle id="ai-planning">How Folio AI plans your work</SectionTitle>
-              <p className="leading-8">Folio AI behaves like a project manager who can use every part of Folio. For each reply the server gives the model two things: a general planning guide, and a fresh snapshot of your workspace. The snapshot has today’s date and time in your timezone, every active project with its milestones and progress, your open tasks (overdue first) with their sub-tasks, what you finished this week, your ideas, how busy each coming day is, and the next seven days of Google Calendar events if you connected it. Nothing is cached in the browser, so the web app and the desktop app give the same answers.</p>
-              <p className="mt-4 leading-8">The model decides what to do. Ask a question and it answers. Describe a goal (“I’m building an app called Orion”, “I have a test tomorrow”) and it works out how big the job is, then proposes a plan: a project, milestones for the bigger phases, tasks and sub-tasks with priorities, deadlines, estimates and labels, research or decision tasks at the start when something is unknown, and work spread across the days you really have. It can also edit, move, complete, reopen or delete what already exists, set reminders, manage calendar events and report on your workload. There is no list of topics or fixed answers behind this: the guide teaches how to plan, and the model reasons about your request and your workspace.</p>
+              <p className="leading-8">Folio AI behaves like a project manager who can use every part of Folio. For each reply the server gives the model two things: a general planning guide, and a fresh snapshot of your workspace. The snapshot has today’s date and time in your timezone, every active project with its milestones and progress, your open tasks (overdue first) with their sub-tasks, what you finished this week, your ideas, how busy each coming day is, and the next seven days of Google Calendar events if you allowed Folio AI to read your calendar. Nothing is cached in the browser, so the web app and the desktop app give the same answers.</p>
+              <p className="mt-4 leading-8">The model decides what to do. Ask a question and it answers. Describe a goal (“I’m building an app called Orion”, “I have a test tomorrow”) and it works out how big the job is, then proposes a plan: a project, milestones for the bigger phases, tasks and sub-tasks with priorities, deadlines, estimates and labels, research or decision tasks at the start when something is unknown, and work spread across the days you really have. It can also edit, move, complete, reopen or delete what already exists, set reminders, manage calendar events (if you allowed it) and report on your workload. There is no list of topics or fixed answers behind this: the guide teaches how to plan, and the model reasons about your request and your workspace.</p>
               <ul className="mt-3 list-disc space-y-2 pl-6 leading-8">
                 <li><strong>Questions only when they matter.</strong> If one missing fact would change the plan, Folio AI asks a short multiple-choice question. Tap an answer, choose <em>Something else</em> to type your own, or press <em>You decide</em>. It does not ask about things it can work out itself.</li>
                 <li><strong>You approve before anything changes.</strong> The plan appears as a project with its milestones and tasks, with dates and priorities. Plans that delete something need an extra tick.</li>
                 <li><strong>Plans run inside the server.</strong> Approving a plan does not call the site’s own web address, so it works the same on Vercel or your own server. A step that cannot run is skipped with a plain reason, and the other steps still run.</li>
-                <li><strong>A plan that cannot be used is fixed once.</strong> If the model writes a plan that is cut off or has a mistake, Folio sends it back once and asks for that part again before showing you anything. If that fails too, you see a short message and nothing is changed.</li>
+                <li><strong>A broken plan is repaired.</strong> If the model writes a plan that is cut off or has a mistake, Folio finishes or repairs it, asking again only for the broken steps, up to twice, before showing you anything. If some steps still cannot be used, you see the good ones with a note about what is missing. If none can, you see a short message and nothing is changed.</li>
               </ul>
 
               <SectionTitle id="ai-reliability">When a reply is slow or fails</SectionTitle>
@@ -1385,7 +1442,8 @@ npm start                   # serves on PORT (default 3000), listening on 0.0.0.
                 <li><strong>Numbering.</strong> Folio versions read <code>V&lt;major&gt;.&lt;minor&gt;</code>. Every release raises the minor number (V2.0, V2.1, V3.0 and so on) and a major release moves to the next whole number. A version number is never reused. Installers use the three-part form, so V3.0 ships as <code>3.0.0</code>.</li>
                 <li><strong>Where the version is written.</strong> <code>package.json</code>, <code>src-tauri/tauri.conf.json</code>, <code>src-tauri/Cargo.toml</code> and <code>src/lib/desktop-downloads.ts</code>. The installer file names on the Download page come from the last one. <code>npm run check:desktop</code> fails if they disagree.</li>
                 <li><strong>Changelog.</strong> Every release has an entry in <code>CHANGELOG.md</code> describing what was fixed, changed and added in plain language.</li>
-                <li><strong>Publishing the desktop app.</strong> Push a tag such as <code>v3.1.1</code>. The release workflow verifies the code, builds the Windows, macOS and Linux installers and attaches them, with checksums, to a GitHub release. The website deploys separately from the main branch.</li>
+                <li><strong>Folio AI files.</strong> Folio only downloads an engine or model file whose exact fingerprint is listed in <code>src-tauri/engine-manifest.json</code>. Before a release that offers Folio AI on the computer, run <strong>Actions → Folio AI files → Run workflow</strong> and merge the pull request it opens. Until then, the app says these models are not available in this version.</li>
+                <li><strong>Publishing the desktop app.</strong> Push a tag such as <code>v3.2.0</code>. The release workflow verifies the code, builds the Windows, macOS and Linux installers and attaches them, with checksums, to a GitHub release. The website deploys separately from the main branch.</li>
               </ul>
 
               <SectionTitle id="dev-checks">Local development &amp; checks</SectionTitle>

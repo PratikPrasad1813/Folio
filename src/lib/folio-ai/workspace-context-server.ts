@@ -15,9 +15,10 @@ import {
   type ContextSubtask,
   type ContextTask,
 } from "@/lib/folio-ai/workspace-context";
+import type { CalendarAccess } from "@/lib/folio-ai/types";
 
 /** Loads the person's workspace and writes it up. Never throws: if something cannot be read, that part is left out. */
-export async function buildWorkspaceContext(user: { id: string; name: string }, budget = WORKSPACE_CONTEXT_BUDGET_CHARACTERS): Promise<string> {
+export async function buildWorkspaceContext(user: { id: string; name: string }, budget = WORKSPACE_CONTEXT_BUDGET_CHARACTERS, calendarAccess: CalendarAccess = "off"): Promise<string> {
   const [{ loadWorkspaceData }, { getOrCreatePreferences }] = await Promise.all([
     import("@/lib/workspace-service"),
     import("@/lib/reminder-processor"),
@@ -29,8 +30,9 @@ export async function buildWorkspaceContext(user: { id: string; name: string }, 
 
   let calendar: ContextEvent[] | null = null;
   try {
+    // Events are not even read unless the person allows Folio AI to see them.
     const { loadAccount, readEvents } = await import("@/lib/calendar-sync");
-    if (await loadAccount(user.id)) calendar = (await readEvents(user.id, today, shiftDay(today, 7))) as unknown as ContextEvent[];
+    if (calendarAccess !== "off" && await loadAccount(user.id)) calendar = (await readEvents(user.id, today, shiftDay(today, 7))) as unknown as ContextEvent[];
   } catch {
     calendar = null;
   }
@@ -51,6 +53,7 @@ export async function buildWorkspaceContext(user: { id: string; name: string }, 
     milestones: workspace.milestones as unknown as ContextMilestone[],
     ideas: workspace.ideas as unknown as ContextIdea[],
     calendar,
+    calendarAccess,
     defaultReminderTiming,
   }, budget);
 }

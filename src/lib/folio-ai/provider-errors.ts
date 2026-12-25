@@ -7,7 +7,7 @@
  * from the person's computer. Nothing here ever returns a secret: keys are scrubbed
  * from every piece of text that is passed through.
  */
-import { BYOK_PROVIDERS, isLocalProviderId, type BYOKProviderId } from "@/lib/folio-ai/provider-catalog";
+import { isOnDeviceProviderId, BYOK_PROVIDERS, isLocalProviderId, type BYOKProviderId } from "@/lib/folio-ai/provider-catalog";
 import { PROVIDER_NAMES, withArticle } from "@/lib/folio-ai/key-rules";
 
 export interface ExplainedProviderError {
@@ -97,6 +97,23 @@ export function explainProviderError(
     retryableWithoutReasoning,
   });
   const text = `${sentence} ${(error as { name?: string })?.name ?? ""}`;
+
+  // Folio AI and Folio AI Lite run on this computer, so problems are about this computer, not about a provider.
+  if (isOnDeviceProviderId(provider)) {
+    const tooSlow = (error as { name?: string })?.name === "APIConnectionTimeoutError" || ["ETIMEDOUT", "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT"].includes(networkCode) || status === 408 || status === 504;
+    if (tooSlow) {
+      return make("provider_timeout", `${name} took too long to answer. This computer may be busy or too slow for it. Try again, close other programs, or switch to ${provider === "folio-ai" ? "Folio AI Lite" : "a cloud provider"} in AI Settings.`, 504);
+    }
+    if (["ECONNRESET", "ECONNREFUSED", "EPIPE", "UND_ERR_SOCKET"].includes(networkCode) || (error as { name?: string })?.name === "APIConnectionError" || (!status && /connection error|fetch failed|network|socket hang up|load failed/i.test(sentence))) {
+      return make("provider_unreachable", `${name} stopped running (the computer may have run out of memory, or security software closed it). Open AI Settings and switch it on again.`);
+    }
+    if (status === 413 || (status === 400 && TOO_LONG.test(text))) {
+      return make("provider_too_long", `This chat is too long for ${name}. Start a new chat or shorten your message.`, 413);
+    }
+    if (status === 400) return make("provider_bad_request", `${name} did not accept this request.`, 502, true);
+    if (status === 401 || status === 403) return make("provider_auth_error", `${name} did not accept the request. Open AI Settings and switch it off and on again.`);
+    return make("provider_unavailable", `${name} ran into a problem. It may need more memory than this computer has free. Close other programs and try again, or switch to a cloud provider in AI Settings.`);
+  }
 
   if (
     (error as { name?: string })?.name === "APIConnectionTimeoutError" ||

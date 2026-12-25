@@ -33,13 +33,12 @@ export function kindOfFile(file: { name: string; type: string }): AttachmentKind
   return null;
 }
 
-function toBase64(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result).split(",")[1] ?? "");
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(blob);
-  });
+async function toBase64(blob: Blob): Promise<string> {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let binary = "";
+  // In pieces: one call with a whole file would be too many arguments for the browser.
+  for (let start = 0; start < bytes.length; start += 0x8000) binary += String.fromCharCode(...bytes.subarray(start, start + 0x8000));
+  return btoa(binary);
 }
 
 async function picture(file: File, name: string): Promise<Attachment> {
@@ -88,4 +87,26 @@ export async function readFile(file: File): Promise<Attachment> {
   if (file.size * 1.34 > MAX_MEDIA_CHARACTERS) throw new Error(`“${name}” is too large. ${kind === "pdf" ? "PDF files" : "Sound clips"} can be up to 2.5 MB.`);
   const mime = kind === "pdf" ? "application/pdf" : extensionOf(file.name) === "wav" || /wav|wave/.test(file.type) ? "audio/wav" : "audio/mpeg";
   return { kind, name, mime, data: await toBase64(file) };
+}
+
+/** The most of a PDF's words that go into one message, so the files of a chat still fit together. */
+const PDF_WORDS_LIMIT = 40_000;
+const PDF_LIMIT_BYTES = 12 * 1024 * 1024;
+const PDF_CUT_NOTE = "\n[… The rest of the PDF was left out.]";
+
+/**
+ * Reads the words out of a PDF inside the desktop app and makes them a text file, so a model that cannot open
+ * PDF files can still read one. Pictures and tables inside the PDF are not read. Throws a plain sentence.
+ */
+export async function readPdfAsText(file: File): Promise<{ attachment: Attachment; note: string | null }> {
+  const name = cleanFileName(file.name || "document.pdf");
+  if (file.size > PDF_LIMIT_BYTES) throw new Error(`“${name}” is too large. Folio can read PDF files up to ${PDF_LIMIT_BYTES / (1024 * 1024)} MB.`);
+  const { onDevicePdfText } = await import("@/lib/desktop/ondevice");
+  const found = await onDevicePdfText(await toBase64(file));
+  const cut = found.cut || found.text.length > PDF_WORDS_LIMIT;
+  const data = found.text.length > PDF_WORDS_LIMIT ? found.text.slice(0, PDF_WORDS_LIMIT) + PDF_CUT_NOTE : found.cut ? found.text + PDF_CUT_NOTE : found.text;
+  return {
+    attachment: { kind: "text", name, mime: "text/plain", data },
+    note: cut ? `“${name}” is very long, so only its first part is kept. Attach the pages you need if you want the rest read.` : null,
+  };
 }

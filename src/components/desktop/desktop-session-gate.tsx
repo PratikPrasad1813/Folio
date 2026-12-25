@@ -19,7 +19,8 @@
  */
 
 import { useEffect, useState, type ReactNode } from "react";
-import { isLocalSession, saveDesktopSession, useDesktopSession } from "@/lib/desktop/auth-store";
+import { isLocalSession, refreshLocalSession, saveDesktopSession, useDesktopSession } from "@/lib/desktop/auth-store";
+import { readLocalAnswers, type LocalAnswers } from "@/lib/desktop/local-user";
 import { AdoptLocalWork } from "@/components/desktop/adopt-local-work";
 import { getSyncEngine, useSyncStatus } from "@/lib/desktop/sync-engine";
 import { DesktopSignIn } from "@/components/desktop/desktop-signin";
@@ -37,6 +38,18 @@ export function DesktopSessionGate({ children }: { children?: ReactNode }) {
   // "Sign in again" only applies to the token that expired: after a fresh
   // sign-in (new token) the earlier click is automatically forgotten.
   const reauthRequested = authExpired && token !== null && reauthToken === token;
+  // A brand-new account that signs in on a computer where Folio was used as a local user starts from what that
+  // person already answered, so the same questions are not asked twice. Read from this computer only.
+  const accountToWelcome = session.state === "authenticated" && !session.session.user.onboardingCompleted && !isLocalSession(session.session) ? session.session.user.id : null;
+  const [carried, setCarried] = useState<{ forUser: string; answers: LocalAnswers | null } | null>(null);
+  useEffect(() => {
+    if (!accountToWelcome) return;
+    let cancelled = false;
+    readLocalAnswers()
+      .catch(() => null)
+      .then(answers => { if (!cancelled) setCarried({ forUser: accountToWelcome, answers }); });
+    return () => { cancelled = true; };
+  }, [accountToWelcome]);
 
   // Launch trigger for the background engine: it starts exactly once per
   // session token (its own `started` flag is idempotent) and never blocks this
@@ -71,8 +84,12 @@ export function DesktopSessionGate({ children }: { children?: ReactNode }) {
   }
 
   if (session.state === "authenticated" && !session.session.user.onboardingCompleted) {
+    const local = isLocalSession(session.session);
+    // Wait a moment for the answers from this computer (a local read), so the questions open already filled in.
+    if (!local && carried?.forUser !== session.session.user.id) return <DesktopBootSplash stalled={false} />;
+    const answers = local ? null : carried?.answers ?? null;
     const tz = (typeof Intl !== "undefined" ? Intl.DateTimeFormat().resolvedOptions().timeZone : null) || "UTC";
-    const personal = { ...DEFAULT_PERSONAL, ...session.session.user.personal };
+    const personal = { ...DEFAULT_PERSONAL, ...session.session.user.personal, ...(answers?.personal ?? {}) };
     // Literal (not DEFAULT_AI_PREFERENCES): importing that constant here
     // would pull the server db module into the desktop client bundle.
     const assistant: AIPreferences = {
@@ -81,13 +98,14 @@ export function DesktopSessionGate({ children }: { children?: ReactNode }) {
       style: "calm",
       modelPreference: "automatic",
       selectedModelId: null,
+      calendarAccess: "off",
     };
     return (
       <Onboarding
         initial={{
-          user: { ...session.session.user, personal },
+          user: { ...session.session.user, personal, weeklyGoal: answers?.weeklyGoal ?? session.session.user.weeklyGoal },
           personal,
-          timezone: session.session.user.timezone || tz,
+          timezone: answers?.timezone || session.session.user.timezone || tz,
           notificationsEnabled: true,
           quietHoursEnabled: false,
           assistant,
@@ -96,8 +114,14 @@ export function DesktopSessionGate({ children }: { children?: ReactNode }) {
           linkedProviders: [],
         }}
         next="/overview"
-        desktopToken={session.session.token}
+        prefilled={answers !== null}
+        desktopToken={local ? undefined : session.session.token}
         onComplete={async (updatedUser) => {
+          // A local user stays a local user: their answers are already saved on this computer.
+          if (local) {
+            await refreshLocalSession();
+            return;
+          }
           await saveDesktopSession({
             ...session.session,
             user: { ...session.session.user, ...updatedUser, personal: { ...DEFAULT_PERSONAL, ...updatedUser.personal }, onboardingCompleted: true },

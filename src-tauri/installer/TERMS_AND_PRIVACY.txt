@@ -1,8 +1,8 @@
 ================================================================================
-FOLIO DESKTOP WORKSPACE (V3.1.1 / 3.1.1)
+FOLIO DESKTOP WORKSPACE (V3.2 / 3.2.0)
 END USER LICENSE AGREEMENT, TERMS OF SERVICE & PRIVACY POLICY
 ================================================================================
-Effective Date: December 18, 2026
+Effective Date: December 25, 2026
 Copyright 2026 Pratik Prasad. Folio is open source software (Apache-2.0).
 
 PLEASE READ THIS ENTIRE AGREEMENT CAREFULLY BEFORE INSTALLING, COPYING, OR
@@ -63,12 +63,14 @@ C. LOCAL SQLITE STORAGE, OFFLINE MODE & SYNC CONFLICT EXCEPTIONS
 3. ACCOUNT SWITCH & SIGN-OUT WIPE EXCEPTION: Signing out or signing in with a
    different account immediately wipes local folio.db to prevent cross-account
    leakage. Any unsynced local changes are permanently lost.
-4. OFFLINE LIMITATION EXCEPTION: Folio AI, Google Calendar sync, and server-side
-   reminder recalculation require internet connectivity and a valid session.
-   Offline desktop edits do not update server reminder timers automatically.
+4. OFFLINE LIMITATION EXCEPTION: Cloud AI providers, web search, Google Calendar
+   and server-side reminder recalculation require internet connectivity and, with
+   an account, a valid session. For a Folio local user, Folio AI on this computer
+   can reply without internet. Offline desktop edits do not update server
+   reminder timers automatically.
 
 D. UNSIGNED INSTALLERS, OS SECURITY WARNINGS & EXIT WATCHDOG
-1. UNSIGNED BINARY EXCEPTION: V3.1.1 desktop installers (.exe, .msi, .dmg, .deb,
+1. UNSIGNED BINARY EXCEPTION: V3.2 desktop installers (.exe, .msi, .dmg, .deb,
    .AppImage) are NOT commercially code-signed or Apple-notarized. Windows
    SmartScreen, macOS Gatekeeper, or antivirus software (e.g., McAfee, Norton,
    Windows Defender) may show publisher warnings or block/quarantine files. You
@@ -79,9 +81,10 @@ D. UNSIGNED INSTALLERS, OS SECURITY WARNINGS & EXIT WATCHDOG
    window closes. Force termination or hardware power loss during disk writes
    carries ordinary filesystem risk.
 
-E. FOLIO AI (BYOK) & STRICT NON-RELIANCE EXCEPTIONS
-1. Bring-Your-Own-Key: Folio provides no central AI key and bills no AI usage.
-   You supply your own key for Anthropic, OpenAI, Google AI Studio, Sarvam AI,
+E. FOLIO AI & STRICT NON-RELIANCE EXCEPTIONS
+1. Bring-Your-Own-Key or your own computer: Folio provides no central AI key and
+   bills no AI usage. You may run Folio AI on this computer (see 6), or supply
+   your own key for Anthropic, OpenAI, Google AI Studio, Sarvam AI,
    OpenRouter, Mistral, DeepSeek, Z.ai (GLM), Kimi, Qwen, MiniMax, xAI (Grok),
    Groq, or Cohere, or you may use Ollama or LM Studio on your own computer.
    Your provider's terms, rate limits, model changes, and ALL API billing
@@ -108,9 +111,25 @@ E. FOLIO AI (BYOK) & STRICT NON-RELIANCE EXCEPTIONS
    writes) makes it your direct instruction.
 5. NO PROFESSIONAL ADVICE: Folio AI is NOT medical, legal, financial, tax,
    engineering, mental-health, or emergency/safety advice.
+6. FOLIO AI ON THIS COMPUTER: "Folio AI" is Google's Gemma 4 E2B model (Apache
+   2.0 licence) and "Folio AI Lite" is Google's Gemma 3 1B model, each with
+   Folio's instructions; Folio does not retrain them. Gemma is provided under and
+   subject to the Gemma Terms of Use (https://ai.google.dev/gemma/terms),
+   including the Gemma Prohibited Use Policy
+   (https://ai.google.dev/gemma/prohibited_use_policy). When you ask to set one
+   up, the engine (llama.cpp) and the model files are downloaded from GitHub and
+   Hugging Face. These are small models that make more mistakes than large cloud
+   models (Folio AI Lite the most), and they may not run on every computer.
+7. WEB SEARCH: Web search uses your own Tavily or Brave Search key. Only the
+   search words are sent to that service. Results come from third parties and
+   can be wrong.
 
 F. GOOGLE CALENDAR & THIRD-PARTY EXCEPTIONS
-1. Calendar OAuth requests read-only scope (calendar.readonly) first and write
+1. Folio AI may use Google Calendar only as far as you allow in AI Settings
+   (Off, which is the starting choice, Read, or Read and write). A Folio local
+   user's computer connects to Google directly and keeps the Google key in the
+   computer's password store; nothing about the calendar is sent to Folio.
+   Calendar OAuth requests read-only scope (calendar.readonly) first and write
    scope (calendar.events) only if you opt in. Folio has not completed Google's
    OAuth verification review; Google may display an "unverified app" warning,
    restrict test-user access (403), or revoke/limit access at any time.
@@ -147,9 +166,11 @@ app-level database encryption; protect your device with an OS password and full-
 disk encryption (BitLocker / FileVault / LUKS).
 
 B. AI & GOOGLE DATA TRANSFERS
-When you use Folio AI, your prompt, bounded conversation history, and a fresh
-workspace snapshot (including the next 7 days of Google Calendar events if
-connected) are sent to your chosen BYOK provider under that provider's terms.
+When you use Folio AI with a cloud provider, your prompt, bounded conversation
+history, and a fresh workspace snapshot (including the next 7 days of Google
+Calendar events only if you allowed Folio AI to read your calendar) are sent to
+that provider under its terms. With Folio AI running on this computer, they are
+not sent to any AI provider.
 Google Calendar data follows the Google API Services User Data Policy (Limited
 Use) and is never sold or used for advertising.
 
@@ -157,7 +178,9 @@ C. UNINSTALLING FOLIO DESKTOP
 Uninstalling Folio Desktop never deletes your cloud account.
   * Windows: Uninstaller closes running Folio instances, removes app files,
     shortcuts, and registry entries, and prompts whether to delete local data
-    (%APPDATA%\com.folio.workspace and %LOCALAPPDATA%\com.folio.workspace).
+    (%APPDATA%\com.folio.workspace and %LOCALAPPDATA%\com.folio.workspace,
+    which includes downloaded Folio AI models of several gigabytes). Keys in the
+    Windows Credential Manager are removed with "Delete my data" in Settings.
   * Linux: "apt remove folio" keeps ~/.config/com.folio.workspace and
     ~/.local/share/com.folio.workspace; "apt purge folio" removes them.
   * macOS: Drag Folio to Trash; local data remains in

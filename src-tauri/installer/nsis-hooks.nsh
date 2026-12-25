@@ -105,11 +105,26 @@
   !undef FolioUID
 !macroend
 
+; ------------------------------------------------------------------------------
+; FolioStopEngine
+;   The on-device AI engine (llama-server) lives in Folio's data folder, not in
+;   the install folder, so the macro above does not see it. Folio closes it when
+;   it closes; this ends one left behind after Folio was force-ended, so its
+;   files can be replaced or deleted. It never shows anything and never blocks.
+; ------------------------------------------------------------------------------
+!macro FolioStopEngine
+  Push $0
+  nsExec::Exec `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$ErrorActionPreference='SilentlyContinue'; $$e=$$env:LOCALAPPDATA+'\com.folio.workspace\folio-ai\'; Get-CimInstance Win32_Process | Where-Object { $$_.Name -like 'llama-server*' -and $$_.ExecutablePath -and $$_.ExecutablePath.StartsWith($$e,[StringComparison]::OrdinalIgnoreCase) } | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force }; exit 0"`
+  Pop $0
+  Pop $0
+!macroend
+
 !macro NSIS_HOOK_PREINSTALL
   ; A running Folio locks its own files; close it so the update installs
   ; cleanly. This never blocks the install unless the person chooses Cancel
   ; after being shown how to close Folio by hand.
   !insertmacro FolioStopRunningApp
+  !insertmacro FolioStopEngine
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL
@@ -126,6 +141,7 @@
   ; Close Folio (and its helpers) before the standard check runs, so removing
   ; Folio works with any antivirus or none.
   !insertmacro FolioStopRunningApp
+  !insertmacro FolioStopEngine
 !macroend
 
 !macro NSIS_HOOK_POSTUNINSTALL
@@ -135,6 +151,8 @@
   ; clears both %APPDATA%\com.folio.workspace and
   ; %LOCALAPPDATA%\com.folio.workspace. Anything already synced to the
   ; person's Folio account stays in the cloud and returns after signing in.
-  ; Saved AI keys are kept in the Windows Credential Manager, which the
-  ; checkbox does not touch; "Delete my data" inside the app removes them.
+  ; Saved AI, web-search and Google Calendar keys are kept in the Windows
+  ; Credential Manager, which the checkbox does not touch; "Delete my data"
+  ; inside the app removes them. Downloaded Folio AI models are in
+  ; %LOCALAPPDATA%\com.folio.workspace\folio-ai, which the checkbox clears.
 !macroend

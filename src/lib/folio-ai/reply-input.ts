@@ -53,15 +53,60 @@ export function readConversation(raw: unknown): ChatMessage[] {
   return history;
 }
 
+/** Smaller limits for a model with a small memory (Folio AI and Folio AI Lite). */
+export interface ReplyLimits {
+  /** Everything sent to the model, in tokens (the reply is not counted). */
+  maxInputTokens: number;
+  /** How much of the chat is kept, in characters. */
+  historyCharacters: number;
+}
+
+const FILE_CUT_NOTE = "\n[… The rest of this file was left out: it is longer than this model can read at once.]";
+const FILE_LEFT_OUT = "[This file was left out: there was no room for it in this chat.]";
+/** What the wrapper around each attached file adds (its tag and name). */
+const FILE_WRAPPER_CHARACTERS = 80;
+/** A file cut shorter than this is not worth sending. */
+const SMALLEST_USEFUL_PART = 400;
+
+/**
+ * Shortens the text files of a chat so that everything fits a model with a small memory. The newest message gets
+ * the room first; what is cut says so, in the file itself, so the model can tell the person.
+ */
+export function fitTextFiles(conversation: ChatMessage[], characters: number): ChatMessage[] {
+  let room = Math.max(0, characters);
+  const fitted = conversation.map(message => ({ ...message }));
+  for (let index = fitted.length - 1; index >= 0; index--) {
+    const files = fitted[index].attachments;
+    if (!files?.some(file => file.kind === "text")) continue;
+    fitted[index].attachments = files.map(file => {
+      if (file.kind !== "text") return file;
+      const allowed = room - FILE_WRAPPER_CHARACTERS;
+      if (file.data.length <= allowed) { room -= file.data.length + FILE_WRAPPER_CHARACTERS; return file; }
+      if (allowed < SMALLEST_USEFUL_PART) { room = Math.max(0, room - FILE_LEFT_OUT.length - FILE_WRAPPER_CHARACTERS); return { ...file, data: FILE_LEFT_OUT }; }
+      const kept = file.data.slice(0, Math.max(0, allowed - FILE_CUT_NOTE.length)) + FILE_CUT_NOTE;
+      room = 0;
+      return { ...file, data: kept };
+    });
+  }
+  return fitted;
+}
+
 /** The messages to send to the provider: the instructions first, then as much of the chat as fits. */
-export function prepareReplyMessages(history: ChatMessage[], systemText: string): ChatMessage[] {
+export function prepareReplyMessages(history: ChatMessage[], systemText: string, limits?: ReplyLimits): ChatMessage[] {
   const system: ChatMessage = { role: "system", content: systemText };
-  const conversation = fitConversation(history, Math.max(6_000, Math.min(FOLIO_AI_CONFIG.maxContextCharacters, MAX_INPUT_CHARACTERS - system.content.length)));
-  const inputTokens = estimateTokenCount([system, ...conversation].map(message => message.content).join("\n"));
-  if (inputTokens > MAX_INPUT_TOKENS) {
+  const maxTokens = limits?.maxInputTokens ?? MAX_INPUT_TOKENS;
+  const maxCharacters = limits ? limits.maxInputTokens * FOLIO_AI_CONFIG.approximateCharactersPerToken : MAX_INPUT_CHARACTERS;
+  const room = limits ? Math.min(limits.historyCharacters, maxCharacters - system.content.length) : Math.min(FOLIO_AI_CONFIG.maxContextCharacters, MAX_INPUT_CHARACTERS - system.content.length);
+  const kept = fitConversation(history, Math.max(limits ? 800 : 6_000, room));
+  const inputTokens = estimateTokenCount([system, ...kept].map(message => message.content).join("\n"));
+  if (inputTokens > maxTokens) {
     throw new AIRequestError("This conversation is too long to send in one request. Start a new chat or shorten the prompt.", 413, "context_too_large");
   }
-  checkRequestAttachments(conversation.flatMap(message => message.attachments ?? []));
+  checkRequestAttachments(kept.flatMap(message => message.attachments ?? []));
+  // A small model cannot take a long file whole: the text files are cut to the room that is left.
+  const conversation = limits
+    ? fitTextFiles(kept, maxCharacters - system.content.length - kept.reduce((total, message) => total + message.content.length, 0))
+    : kept;
   return [system, ...conversation.map(message => {
     if (!message.attachments) return message;
     return { role: message.role, content: inlineTextFiles(message.content, message.attachments), attachments: mediaAttachments(message.attachments) };

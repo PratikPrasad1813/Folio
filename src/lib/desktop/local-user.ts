@@ -52,7 +52,8 @@ function profileFor(id: string, name: string, timezone: string): User {
     weeklyGoal: DEFAULT_WEEKLY_GOAL,
     personal,
     greetingName: personalAddress(name, personal),
-    onboardingCompleted: true,
+    // A new local user is asked the same welcome questions as an account. See markLocalOnboarded.
+    onboardingCompleted: false,
     emailVerified: true,
     guideDismissed: false,
     hasPassword: false,
@@ -68,19 +69,51 @@ function deviceTimezone(): string {
   }
 }
 
+/** True once the local user has answered (or skipped) the welcome questions. */
+export async function isLocalOnboarded(): Promise<boolean> {
+  await initLocalDb();
+  return (await getLocalKv(LOCAL_KV_KEYS.onboarded)) !== null;
+}
+
+/**
+ * Remembers that the welcome questions are done. Their answers live in the profile on this computer; this only
+ * records that they should not be asked again.
+ */
+export async function markLocalOnboarded(): Promise<void> {
+  await initLocalDb();
+  await setLocalKv(LOCAL_KV_KEYS.onboarded, new Date().toISOString());
+}
+
 /** The local user already on this computer, if there is one. */
 export async function readLocalUser(): Promise<User | null> {
   await initLocalDb();
   const id = await getLocalKv(LOCAL_KV_KEYS.userId);
   if (!id) return null;
+  // Whether the welcome questions were answered is kept apart from the profile, so someone who used Folio before
+  // those questions existed (their profile says "done") is asked them once.
+  const onboardingCompleted = await isLocalOnboarded();
   try {
     const raw = await getLocalKv(LOCAL_KV_KEYS.profile);
     const parsed: unknown = raw ? JSON.parse(raw) : null;
-    if (parsed && typeof parsed === "object" && (parsed as User).id === id) return parsed as User;
+    if (parsed && typeof parsed === "object" && (parsed as User).id === id) return { ...(parsed as User), onboardingCompleted };
   } catch {
     // A damaged profile is rebuilt below; the work itself is keyed by the id and is not touched.
   }
-  return profileFor(id, "Folio user", deviceTimezone());
+  return { ...profileFor(id, "Folio user", deviceTimezone()), onboardingCompleted };
+}
+
+/** What a local user told Folio in the welcome questions, to offer as a starting point when they sign in to a new account. */
+export interface LocalAnswers {
+  personal: User["personal"];
+  timezone: string;
+  weeklyGoal: number;
+}
+
+/** The local user's answers, or null when there is no local user or they never answered the questions. */
+export async function readLocalAnswers(): Promise<LocalAnswers | null> {
+  const user = await readLocalUser();
+  if (!user || !user.onboardingCompleted) return null;
+  return { personal: { ...DEFAULT_PERSONAL, ...user.personal }, timezone: user.timezone || deviceTimezone(), weeklyGoal: user.weeklyGoal || DEFAULT_WEEKLY_GOAL };
 }
 
 /**

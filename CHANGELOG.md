@@ -3,6 +3,28 @@
 Folio versions follow `V<major>.<minor>`: every release bumps the minor number (V1.1 → V1.2 → V1.3 …) and a major release moves to the next whole number (V2).
 The version lives in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, `package.json` and `src/lib/desktop-downloads.ts` (installer file names).
 
+## V3.2.0 — 2026-12-25
+
+Folio AI can now run on your own computer, search the web, and plan your day into Google Calendar. Installers and the website are version `3.2.0`. This version adds one database migration (`0017_folio_ai_calendar_access`); it runs by itself on the first request.
+
+### Added
+- **Folio AI and Folio AI Lite (desktop app).** Two AI models that run on your computer, with no key and no internet after the download: Folio AI, built on Google's Gemma 4 E2B (about 4 GB; reads pictures), and Folio AI Lite, built on Google's Gemma 3 1B (about 0.8 GB). Lite asks you to confirm that you understand it is less capable before it downloads. Folio gives the models its own instructions; it does not retrain them. The engine that runs them (llama.cpp) is downloaded with them and runs as a helper program that only your computer can reach. The files must be listed first: run the **Folio AI files** workflow once and merge its pull request.
+- **PDF files with the models on your computer.** Folio reads the words in a PDF (up to 12 MB).
+- **Web search,** for everyone, with your own Tavily or Brave Search key. Only the words to search for are sent.
+- **Folio AI and Google Calendar.** In AI Settings choose Off (the starting choice), Read, or Read and write. With Read and write, ask it to plan your day: every event is shown before anything happens, events it adds are marked "Added by Folio AI", and **Undo calendar events** removes them again.
+- **Google Calendar for Folio local users.** Your computer talks to Google directly and nothing about your calendar is sent to Folio. A self-built app needs a Google "Desktop app" client (`NEXT_PUBLIC_FOLIO_GOOGLE_DESKTOP_CLIENT_ID` and `_SECRET`).
+- **First-run questions for Folio local users** (time zone, country and the rest), the same as for an account.
+
+### Fixed
+- **Folio AI on the website could not add, change or delete Google Calendar events.** Approving such a plan answered "Folio blocked that request". Folio's own calendar step now carries your sign-in details correctly.
+- **Events near midnight could land on the wrong day** for people whose time zone differs from the server's.
+- **A plan with a mistake is repaired instead of given up on.** Folio asks again only for the broken steps, up to twice, keeps the steps that are fine, completes plans that were cut off, and says plainly what could not be done.
+
+### Changed
+- Folio AI keeps to work in Folio: asked about something else, it answers briefly and brings you back, without refusing.
+- Terms, privacy policy, installer terms, in-app help and README describe the models on your computer, web search and the calendar permission.
+- The Windows installer and uninstaller also close a leftover Folio AI engine.
+
 ## V3.1.1 — 2026-12-19
 
 A small follow-up to V3.1: a failing GitHub check is fixed and the AI providers on the landing page now move.

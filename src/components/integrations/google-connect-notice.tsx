@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, ArrowLeft, Calendar, CheckCircle2, Code2, ExternalLink, Eye, Loader2, Lock, ShieldCheck } from "lucide-react";
 import { desktopApiUrl } from "@/lib/desktop/api-base";
 import { isDesktopRuntime } from "@/lib/desktop/runtime";
+import { isLocalMode } from "@/lib/desktop/local-mode";
 import { describeError, friendlyHttpMessage } from "@/lib/friendly-errors";
 
 /**
@@ -24,7 +25,9 @@ import { describeError, friendlyHttpMessage } from "@/lib/friendly-errors";
  *
  * Desktop: the system browser finishes the connection (the app has no Google
  * session of its own), so this page hands over a one-time link, then waits
- * and notices by itself when the connection is done.
+ * and notices by itself when the connection is done. For a person who keeps
+ * Folio on this computer only, the connection is made and kept by the computer
+ * itself (see lib/desktop/local-api/calendar.ts), and the page says so.
  */
 
 export const GOOGLE_NOTICE_EVENT = "folio:google-connect-notice";
@@ -35,6 +38,7 @@ export const GOOGLE_RETURN_EVENT = "folio:google-return";
 
 const REPO_URL = "https://github.com/PratikPrasad1813/FOLIO";
 const SCOPES_FILE_URL = `${REPO_URL}/blob/main/src/lib/google.ts`;
+const LOCAL_SCOPES_FILE_URL = `${REPO_URL}/blob/main/src/lib/desktop/local-api/calendar.ts`;
 const ISSUES_URL = `${REPO_URL}/issues`;
 const FALLBACK_HOST = "folio-management-studio.vercel.app";
 const WAIT_LIMIT_MS = 10 * 60_000;
@@ -63,20 +67,20 @@ function connectionHost(): string {
   }
 }
 
-interface Snapshot { connected: boolean; canWrite: boolean; needsReauth: boolean }
+interface Snapshot { connected: boolean; canWrite: boolean; needsReauth: boolean; connectError: string }
 
 async function readStatus(): Promise<Snapshot | null> {
   try {
     const response = await fetch("/api/integrations/google", { cache: "no-store" });
     if (!response.ok) return null;
-    const data = (await response.json()) as { connected?: boolean; canWrite?: boolean; needsReauth?: boolean };
-    return { connected: Boolean(data.connected), canWrite: Boolean(data.canWrite), needsReauth: Boolean(data.needsReauth) };
+    const data = (await response.json()) as { connected?: boolean; canWrite?: boolean; needsReauth?: boolean; connectError?: string | null };
+    return { connected: Boolean(data.connected), canWrite: Boolean(data.canWrite), needsReauth: Boolean(data.needsReauth), connectError: data.connectError ?? "" };
   } catch {
     return null;
   }
 }
 
-type OpenState = { options: GoogleConnectOptions; host: string; desktop: boolean };
+type OpenState = { options: GoogleConnectOptions; host: string; desktop: boolean; local: boolean };
 
 export function GoogleConnectNotice() {
   const [open, setOpen] = useState<OpenState | null>(null);
@@ -100,7 +104,8 @@ export function GoogleConnectNotice() {
   useEffect(() => {
     const onOpen = (event: Event) => {
       const options = (event as CustomEvent<GoogleConnectOptions>).detail ?? {};
-      setOpen({ options, host: connectionHost(), desktop: isDesktopRuntime() });
+      const local = isDesktopRuntime() && isLocalMode();
+      setOpen({ options, host: local ? "Folio" : connectionHost(), desktop: isDesktopRuntime(), local });
       setPhase("read");
       setError("");
       setTimedOut(false);
@@ -130,6 +135,12 @@ export function GoogleConnectNotice() {
     const now = await readStatus();
     const was = before.current;
     if (!now || !open) return false;
+    if (now.connectError) {
+      // The browser step ended without a connection: say why and offer a new link.
+      setError(now.connectError);
+      setPhase("read");
+      return false;
+    }
     const { write, upgrade } = open.options;
     const done =
       (!was?.connected && now.connected) ||
@@ -191,7 +202,8 @@ export function GoogleConnectNotice() {
   }, [open]);
 
   if (!open) return null;
-  const { host, desktop } = open;
+  const { host, desktop, local } = open;
+  const writing = Boolean(open.options.write);
 
   return (
     <div className="gcn-page" role="dialog" aria-modal="true" aria-labelledby="gcn-title" tabIndex={-1} ref={pageRef}>
@@ -257,9 +269,13 @@ export function GoogleConnectNotice() {
           <section aria-labelledby="gcn-access">
             <h2 id="gcn-access">What Folio can and can’t see</h2>
             <ul className="gcn-list">
-              <li><Eye size={16} aria-hidden="true" /><span><strong>Your calendars and their events, read-only.</strong> That’s all Folio asks for first, so it can show them next to your tasks.</span></li>
-              <li><Lock size={16} aria-hidden="true" /><span><strong>Creating or editing events is off.</strong> It only turns on if you choose it later in Settings. Google then asks separately, and you’ll see this page again.</span></li>
-              <li><ShieldCheck size={16} aria-hidden="true" /><span><strong>Not your Gmail, Drive, contacts or password.</strong> Folio doesn’t ask for them. Google’s access key is kept encrypted on Folio’s server so your calendar can stay up to date.</span></li>
+              <li><Eye size={16} aria-hidden="true" /><span><strong>Your calendars and their events.</strong> So Folio can show them next to your tasks.</span></li>
+              {writing
+                ? <li><Lock size={16} aria-hidden="true" /><span><strong>Adding and changing events.</strong> You asked for this, so Google asks for it too. Folio AI still shows every event to you before it adds one.</span></li>
+                : <li><Lock size={16} aria-hidden="true" /><span><strong>Creating or editing events is off.</strong> It only turns on if you choose it later in Settings. Google then asks separately, and you’ll see this page again.</span></li>}
+              <li><ShieldCheck size={16} aria-hidden="true" /><span><strong>Not your Gmail, Drive, contacts or password.</strong> Folio doesn’t ask for them. {local
+                ? "Google’s access key is kept in this computer’s password store, and your computer talks to Google directly. Nothing about your calendar is sent to Folio."
+                : "Google’s access key is kept encrypted on Folio’s server so your calendar can stay up to date."}</span></li>
             </ul>
           </section>
 
@@ -276,7 +292,7 @@ export function GoogleConnectNotice() {
             <h2 id="gcn-check">Check it yourself</h2>
             <p>
               Folio’s code is public, so anyone can read what it does. The Google permissions it asks for are listed in{" "}
-              <a href={SCOPES_FILE_URL} target="_blank" rel="noreferrer noopener"><Code2 size={13} aria-hidden="true" />src/lib/google.ts</a>.
+              <a href={local ? LOCAL_SCOPES_FILE_URL : SCOPES_FILE_URL} target="_blank" rel="noreferrer noopener"><Code2 size={13} aria-hidden="true" />{local ? "src/lib/desktop/local-api/calendar.ts" : "src/lib/google.ts"}</a>.
               Not comfortable? Skip this. Everything else in Folio works without Google Calendar.
             </p>
           </section>

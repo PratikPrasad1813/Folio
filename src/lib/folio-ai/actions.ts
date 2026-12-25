@@ -51,8 +51,10 @@ const str = (input: Record<string, unknown>, key: string, max = 500, required = 
     if (required) throw new ActionValidationError(`“${key}” is required.`);
     return "";
   }
-  if (typeof value !== "string" && typeof value !== "number") throw new ActionValidationError(`“${key}” must be text.`);
-  let text = String(value).replace(/\r\n?/g, "\n");
+  // A list of short lines ("description": ["Do this", "Then that"]) is joined instead of being rejected.
+  const joined = Array.isArray(value) && value.length > 0 && value.every(item => typeof item === "string" || typeof item === "number") ? value.join(multiline ? "\n" : ", ") : value;
+  if (typeof joined !== "string" && typeof joined !== "number") throw new ActionValidationError(`“${key}” must be text.`);
+  let text = String(joined).replace(/\r\n?/g, "\n");
   text = text.replace(multiline ? /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g : /[\u0000-\u001f]+/g, " ").trim();
   if (!text) {
     if (required) throw new ActionValidationError(`“${key}” is required.`);
@@ -64,23 +66,71 @@ const bool = (input: Record<string, unknown>, key: string, fallback = false): bo
   const value = input[key];
   if (value === undefined || value === null) return fallback;
   if (typeof value === "boolean") return value;
-  if (value === "true") return true;
-  if (value === "false") return false;
+  const word = typeof value === "string" ? value.trim().toLowerCase() : value;
+  if (word === "true" || word === "yes" || word === 1) return true;
+  if (word === "false" || word === "no" || word === 0) return false;
   throw new ActionValidationError(`“${key}” must be true or false.`);
 };
-const day = (value: unknown, key: string): string | null => {
+const MONTH_NAMES = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
+
+/** A month written in words ("Jan", "sept", "January") as 1–12, or 0 when it is not a month. */
+function monthNumber(word: string): number {
+  const lower = word.toLowerCase().replace(/\.$/, "");
+  if (lower.length < 3) return 0;
+  const index = MONTH_NAMES.findIndex(name => name.startsWith(lower));
+  return index + 1;
+}
+
+/** Year, month and day as a real calendar date written YYYY-MM-DD, or null when no such day exists. */
+function isoDay(year: number, month: number, date: number): string | null {
+  if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(date) || year < 1900 || year > 2200) return null;
+  const stamp = Date.UTC(year, month - 1, date);
+  const check = new Date(stamp);
+  if (check.getUTCFullYear() !== year || check.getUTCMonth() !== month - 1 || check.getUTCDate() !== date) return null;
+  return check.toISOString().slice(0, 10);
+}
+
+/**
+ * Reads a day the way people and models write it: 2026-12-04 (with or without a time), 2026/12/4, 2026.12.04,
+ * 4 December 2026, 4th Dec 2026 and December 4, 2026. A date without a year is never guessed.
+ */
+function readDay(raw: string): string | null {
+  const text = raw.trim();
+  const numeric = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:$|[T\s,])/.exec(text);
+  if (numeric) return isoDay(Number(numeric[1]), Number(numeric[2]), Number(numeric[3]));
+  const dayFirst = /^(?:[A-Za-z]{3,9},?\s+)?(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?([A-Za-z]{3,9})\.?,?\s+(\d{4})$/.exec(text);
+  if (dayFirst) return isoDay(Number(dayFirst[3]), monthNumber(dayFirst[2]), Number(dayFirst[1]));
+  const monthFirst = /^(?:[A-Za-z]{3,9},?\s+)?([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})$/.exec(text);
+  if (monthFirst) return isoDay(Number(monthFirst[3]), monthNumber(monthFirst[1]), Number(monthFirst[2]));
+  return null;
+}
+
+const day =(value: unknown, key: string): string | null => {
   if (value === undefined || value === null || value === "") return null;
   // A date-and-time ("2026-12-04T09:00") is accepted; only the day is kept.
-  const text = typeof value === "string" ? value.trim().slice(0, 10) : "";
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(text) || !Number.isFinite(Date.parse(text)) || new Date(text).toISOString().slice(0, 10) !== text) {
-    throw new ActionValidationError(`“${key}” must be a real date written as YYYY-MM-DD.`);
-  }
-  return text;
+  const found = typeof value === "string" ? readDay(value) : null;
+  if (!found) throw new ActionValidationError(`“${key}” must be a real date written as YYYY-MM-DD.`);
+  return found;
+};
+/** “2026-12-04 09:00” as “2026-12-04T09:00”. */
+const isoMoment = (text: string): string => text.replace(/^(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})/, "$1T$2");
+/** The day after a YYYY-MM-DD day. */
+const nextDay = (iso: string): string => {
+  const date = new Date(`${iso}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + 1);
+  return date.toISOString().slice(0, 10);
 };
 const clock = (value: unknown, key: string): string | null => {
   if (value === undefined || value === null || value === "") return null;
-  if (typeof value !== "string" || !/^([01]\d|2[0-3]):[0-5]\d$/.test(value.trim())) throw new ActionValidationError(`“${key}” must be a time written as HH:MM (24 hour).`);
-  return value.trim();
+  // “9:00”, “09:00:00” and “9:30 pm” are read as 24-hour HH:MM.
+  const match = typeof value === "string" ? /^(\d{1,2}):([0-5]\d)(?::[0-5]\d)?\s*([ap]m)?$/i.exec(value.trim()) : null;
+  let hour = match ? Number(match[1]) : -1;
+  if (match?.[3]) {
+    if (hour < 1 || hour > 12) hour = -1;
+    else hour = (hour % 12) + (match[3].toLowerCase() === "pm" ? 12 : 0);
+  }
+  if (!match || hour < 0 || hour > 23) throw new ActionValidationError(`“${key}” must be a time written as HH:MM (24 hour).`);
+  return `${String(hour).padStart(2, "0")}:${match[2]}`;
 };
 
 /**
@@ -90,14 +140,26 @@ const clock = (value: unknown, key: string): string | null => {
 export const PLAN_REF_REGEX = /^\$[A-Za-z0-9_-]{1,40}(?:\.id)?$/;
 export const DEPENDENT_REF_REGEX = PLAN_REF_REGEX;
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const EMBEDDED_UUID_REGEX = /(?<![0-9a-f-])[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![0-9a-f-])/gi;
+
+/** A name another step can point at: letters, numbers, - and _ (anything else becomes _), at most 40 characters. */
+export function cleanRefName(raw: string): string {
+  return raw.trim().replace(/^[$\s]+/, "").replace(/\.id$/i, "").replace(/[^A-Za-z0-9_-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40);
+}
 
 const identifier = (value: unknown, key: string): string => {
   if (typeof value !== "string") throw new ActionValidationError(`“${key}” must be the id of an item in Folio (or a $ref to one created earlier in this plan).`);
   const text = value.trim();
-  if (!UUID_REGEX.test(text) && !PLAN_REF_REGEX.test(text)) {
-    throw new ActionValidationError(`“${key}” (“${text.slice(0, 60)}”) is not an id from the workspace snapshot. Use an id exactly as it is listed, or a $ref to something this plan creates.`);
+  if (UUID_REGEX.test(text)) return text.toLowerCase();
+  if (PLAN_REF_REGEX.test(text)) return text;
+  // Models often write the id inside a label: “[3f2a…] Maths revision” or “Maths revision (3f2a…)”. One id in the text is that item's id.
+  const found = [...new Set((text.match(EMBEDDED_UUID_REGEX) ?? []).map(id => id.toLowerCase()))];
+  if (found.length === 1) return found[0];
+  if (found.length === 0 && text.startsWith("$")) {
+    const name = cleanRefName(text);
+    if (name) return `$${name}`;
   }
-  return text;
+  throw new ActionValidationError(`“${key}” (“${text.slice(0, 60)}”) is not an id from the workspace snapshot. Use an id exactly as it is listed, or a $ref to something this plan creates.`);
 };
 const uuid = (input: Record<string, unknown>, key: string, required = true): string => {
   const value = input[key];
@@ -107,49 +169,118 @@ const uuid = (input: Record<string, unknown>, key: string, required = true): str
   }
   return identifier(value, key);
 };
+/**
+ * A calendar event's id. For a Folio account it is Folio's own id; for a person who keeps Folio on this computer
+ * only, it is Google's, which looks different.
+ */
+const eventIdentifier = (input: Record<string, unknown>, key: string): string => {
+  const value = input[key];
+  const text = typeof value === "string" ? value.trim() : "";
+  // The snapshot lists events as “[id] title”, and models sometimes copy the whole line.
+  const candidate = /^\[([A-Za-z0-9_.-]{5,1500})\]/.exec(text)?.[1] ?? text;
+  if (/^[A-Za-z0-9_.-]{5,1500}$/.test(candidate)) return UUID_REGEX.test(candidate) ? candidate.toLowerCase() : candidate;
+  return uuid(input, key);
+};
 /** The name an item is given so later steps can point at it ("ref"). */
 const refName = (input: Record<string, unknown>): string | undefined => {
   const value = input.ref;
   if (value === undefined || value === null || value === "") return undefined;
-  const name = typeof value === "string" ? value.trim().replace(/^\$/, "") : "";
-  if (!/^[A-Za-z0-9_-]{1,40}$/.test(name)) throw new ActionValidationError("“ref” must be a short name using letters, numbers, - or _.");
+  const name = typeof value === "string" || typeof value === "number" ? cleanRefName(String(value)) : "";
+  if (!name) throw new ActionValidationError("“ref” must be a short name using letters, numbers, - or _.");
   return name;
 };
 
 const normalise = (value: string) => value.trim().toLowerCase().replace(/[\s-]+/g, "_");
-const oneOf = <T extends string>(value: unknown, allowed: readonly T[], fallback: T, key: string): T => {
-  if (value === undefined || value === null || value === "") return fallback;
-  if (typeof value !== "string") throw new ActionValidationError(`“${key}” has an invalid value. Use one of: ${allowed.join(", ")}.`);
+/**
+ * Other words for the same thing. Each word lists what it most likely means, best guess first; the first one
+ * that exists in the field's own list of choices wins (so “urgent” is “High” for a project, which has no “Urgent”).
+ */
+const WORD_MEANINGS: Record<string, readonly string[]> = {
+  // priority
+  critical: ["Urgent", "High"], urgent: ["Urgent", "High"], asap: ["Urgent", "High"], highest: ["Urgent", "High"], blocker: ["Urgent", "High"], important: ["High"], top: ["High"], p0: ["Urgent", "High"], p1: ["High"],
+  normal: ["Medium"], moderate: ["Medium"], mid: ["Medium"], average: ["Medium"], standard: ["Medium"], p2: ["Medium"],
+  minor: ["Low"], lowest: ["Low"], trivial: ["Low"], optional: ["Low"], p3: ["Low"],
+  no_priority: ["None"], nothing: ["None"], unset: ["None"],
+  // task and project status
+  to_do: ["todo", "Planning"], not_started: ["todo", "Planning"], open: ["todo", "Planning"], new: ["todo", "Planning"], pending: ["todo", "Planning"], backlog: ["todo", "Planning"], planned: ["Planning", "todo"],
+  doing: ["in_progress"], wip: ["in_progress"], started: ["in_progress"], ongoing: ["in_progress"], active: ["in_progress"], working: ["in_progress"], underway: ["in_progress"], in_development: ["in_progress"],
+  review: ["in_review"], reviewing: ["in_review"], under_review: ["in_review"], in_qa: ["in_review"],
+  complete: ["done", "Completed"], finished: ["done", "Completed"], closed: ["done", "Completed"], resolved: ["done", "Completed"], shipped: ["done", "Completed"],
+  paused: ["On hold"], hold: ["On hold"], blocked: ["On hold"], waiting: ["On hold"], stalled: ["On hold"],
+};
+
+/** The option the words stand for, or undefined. “high”, “In Progress”, “in-progress” and “doing” are all understood. */
+function matchOption<T extends string>(value: string, allowed: readonly T[]): T | undefined {
   const exact = allowed.find(option => option === value);
   if (exact) return exact;
-  // “high”, “In Progress” and “in-progress” all mean the same thing.
-  const loose = allowed.find(option => normalise(option) === normalise(value));
+  const word = normalise(value);
+  const loose = allowed.find(option => normalise(option) === word);
   if (loose) return loose;
+  for (const meaning of WORD_MEANINGS[word] ?? []) {
+    const known = allowed.find(option => normalise(option) === normalise(meaning));
+    if (known) return known;
+  }
+  return undefined;
+}
+
+const oneOf = <T extends string>(value: unknown, allowed: readonly T[], fallback: T, key: string, soft = false): T => {
+  if (value === undefined || value === null || value === "") return fallback;
+  if (typeof value !== "string") {
+    if (soft) return fallback;
+    throw new ActionValidationError(`“${key}” has an invalid value. Use one of: ${allowed.join(", ")}.`);
+  }
+  const found = matchOption(value, allowed);
+  if (found) return found;
+  // A choice that only changes looks (a colour) is not worth failing a whole plan over.
+  if (soft) return fallback;
   throw new ActionValidationError(`“${key}” has an invalid value (“${String(value).slice(0, 40)}”). Use one of: ${allowed.join(", ")}.`);
 };
 const labelList = (value: unknown): string[] => {
   if (value === undefined || value === null) return [];
   const raw = typeof value === "string" ? value.split(",") : value;
-  if (!Array.isArray(raw) || raw.some(item => typeof item !== "string")) throw new ActionValidationError("Labels must be a list of short text values.");
-  return [...new Set((raw as string[]).map(item => item.trim().replace(/^#+/, "").replace(/\s+/g, "-").slice(0, 24)).filter(Boolean))].slice(0, 8);
+  if (!Array.isArray(raw)) throw new ActionValidationError("Labels must be a list of short text values.");
+  const words = raw.filter((item): item is string | number => typeof item === "string" || typeof item === "number").map(String);
+  return [...new Set(words.map(item => item.trim().replace(/^#+/, "").replace(/\s+/g, "-").slice(0, 24)).filter(Boolean))].slice(0, 8);
 };
+/**
+ * Minutes as a whole number. “45”, “45 min”, “1h”, “1.5 hours” and “1h30m” are all read; anything that is not a
+ * length of time is still refused.
+ */
+function minutesFrom(text: string): number | null {
+  const clean = text.trim().toLowerCase();
+  if (/^\d+$/.test(clean)) return Number(clean);
+  const hoursAndMinutes = /^(\d+)\s*(?:h|hr|hrs|hour|hours)\s*(?:and\s*)?(\d+)\s*(?:m|min|mins|minute|minutes)?$/.exec(clean);
+  if (hoursAndMinutes) return Number(hoursAndMinutes[1]) * 60 + Number(hoursAndMinutes[2]);
+  const single = /^(\d+(?:\.\d+)?)\s*(m|min|mins|minute|minutes|h|hr|hrs|hour|hours)$/.exec(clean);
+  if (!single) return null;
+  const amount = Number(single[1]);
+  return Math.round(single[2].startsWith("h") ? amount * 60 : amount);
+}
 const estimate = (value: unknown): number | null => {
   if (value === undefined || value === null || value === "") return null;
-  const minutes = typeof value === "string" && /^\d+$/.test(value.trim()) ? Number(value) : value;
+  const minutes = typeof value === "string" ? minutesFrom(value) : value;
   if (typeof minutes !== "number" || !Number.isInteger(minutes) || minutes < 1 || minutes > 43_200) throw new ActionValidationError("“estimateMinutes” must be a whole number of minutes (1–43200).");
   return minutes;
 };
 const stringList = (value: unknown, key: string): string[] => {
   if (value === undefined || value === null) return [];
-  if (!Array.isArray(value) || value.some(item => typeof item !== "string")) throw new ActionValidationError(`“${key}” must be a list of text values.`);
-  return value as string[];
+  // One id (or several written with commas or spaces) in a single piece of text is read as a list.
+  const list = typeof value === "string" ? value.split(/[\s,;]+/).filter(Boolean) : value;
+  if (!Array.isArray(list) || list.some(item => typeof item !== "string")) throw new ActionValidationError(`“${key}” must be a list of text values.`);
+  return list as string[];
 };
+/** Two days for a date range. When they come the wrong way round they are swapped, which is what was meant. */
 const dateRange = (input: Record<string, unknown>, keyFrom: string, keyTo: string) => {
   const from = day(input[keyFrom], keyFrom);
   const to = day(input[keyTo], keyTo);
-  if (from && to && from > to) throw new ActionValidationError(`“${keyFrom}” must be on or before “${keyTo}”.`);
+  if (from && to && from > to) return { from: to, to: from };
   return { from, to };
 };
+/**
+ * A start date later than its due date cannot be right; the due date is what people plan around, so the
+ * start date is the one left out. (The plan preview shows exactly what will be saved.)
+ */
+const startBeforeDue = (start: string | null, due: string | null): string | null => (start && due && start > due ? null : start);
 /** A checklist for a task: a list of short steps (plain text, or objects with a title). */
 const checklist = (value: unknown, key: string): string[] => {
   if (value === undefined || value === null) return [];
@@ -170,9 +301,8 @@ const REF_FIELD: ActionParamField = { type: "string", label: "Ref", hint: "a sho
 
 function validateTaskInput(input: unknown) {
   const value = isObject(input) ? input : {};
-  const startDate = day(value.startDate, "startDate");
   const dueDate = day(value.dueDate, "dueDate");
-  if (startDate && dueDate && startDate > dueDate) throw new ActionValidationError("A task’s start date must be on or before its due date.");
+  const startDate = startBeforeDue(day(value.startDate, "startDate"), dueDate);
   const reminderEnabled = bool(value, "reminderEnabled");
   return {
     ref: refName(value),
@@ -216,9 +346,8 @@ export const FOLIO_AI_ACTIONS: readonly AIActionDefinition[] = [
     favorite: { type: "boolean", label: "Favorite" },
   }, (input) => {
     const value = isObject(input) ? input : {};
-    const startDate = day(value.startDate, "startDate");
     const dueDate = day(value.dueDate, "dueDate");
-    if (startDate && dueDate && startDate > dueDate) throw new ActionValidationError("A project’s start date must be on or before its due date.");
+    const startDate = startBeforeDue(day(value.startDate, "startDate"), dueDate);
     return {
       ref: refName(value),
       name: str(value, "name", 100, true),
@@ -228,7 +357,7 @@ export const FOLIO_AI_ACTIONS: readonly AIActionDefinition[] = [
       category: str(value, "category", 50) || "Personal",
       startDate,
       dueDate,
-      color: oneOf(value.color, COLORS, "violet", "color") as Color,
+      color: oneOf(value.color, COLORS, "violet", "color", true) as Color,
       favorite: bool(value, "favorite"),
     };
   }),
@@ -256,7 +385,8 @@ export const FOLIO_AI_ACTIONS: readonly AIActionDefinition[] = [
     if ("favorite" in value) result.favorite = bool(value, "favorite");
     const start = ("startDate" in value ? result.startDate : null) as string | null;
     const due = ("dueDate" in value ? result.dueDate : null) as string | null;
-    if (start && due && start > due) throw new ActionValidationError("A project’s start date must be on or before its due date.");
+    // Both dates given the wrong way round: keep the due date and leave the start date as it was.
+    if (start && due && start > due) delete result.startDate;
     return result;
   }),
 
@@ -467,7 +597,7 @@ export const FOLIO_AI_ACTIONS: readonly AIActionDefinition[] = [
     status: { type: "string", label: "Status", options: IDEA_STATUSES },
   }, (input) => {
     const value = isObject(input) ? input : {};
-    return { ref: refName(value), title: str(value, "title", 100, true), description: str(value, "description", 4000, false, true), category: str(value, "category", 50) || "Personal", color: oneOf(value.color, COLORS, "yellow", "color") as Color, status: oneOf(value.status, IDEA_STATUSES, "Just an idea", "status") };
+    return { ref: refName(value), title: str(value, "title", 100, true), description: str(value, "description", 4000, false, true), category: str(value, "category", 50) || "Personal", color: oneOf(value.color, COLORS, "yellow", "color", true) as Color, status: oneOf(value.status, IDEA_STATUSES, "Just an idea", "status") };
   }),
   workspaceAction("update_idea", "Update idea", "Edit an idea.", "none", {
     ideaId: { type: "string", label: "Idea ID", required: true },
@@ -524,10 +654,15 @@ export const FOLIO_AI_ACTIONS: readonly AIActionDefinition[] = [
   }, (input) => {
     const value = isObject(input) ? input : {};
     const allDay = bool(value, "allDay");
-    const start = str(value, "start", 50, true);
-    const end = str(value, "end", 50, true);
+    let start = isoMoment(str(value, "start", 50, true));
+    let end = isoMoment(str(value, "end", 50, allDay ? false : true));
     if (allDay) {
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || !/^\d{4}-\d{2}-\d{2}$/.test(end) || end < start) throw new ActionValidationError("All-day events need start and end dates (the end date is not included).");
+      // An all-day event ends the day after its last day. A missing, same-day or reversed end means “just that one day”.
+      const first = readDay(start);
+      if (!first) throw new ActionValidationError("All-day events need a start date written as YYYY-MM-DD.");
+      const last = end ? readDay(end) : null;
+      start = first;
+      end = last && last > first ? last : nextDay(first);
     } else if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(start) || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(end) || new Date(end) <= new Date(start)) {
       throw new ActionValidationError("Timed events need a start and end date-time (YYYY-MM-DDTHH:MM, with a timezone offset), and the end must be after the start.");
     }
@@ -552,7 +687,7 @@ export const FOLIO_AI_ACTIONS: readonly AIActionDefinition[] = [
     allDay: { type: "boolean", label: "All day" },
   }, (input) => {
     const value = isObject(input) ? input : {};
-    const result: Record<string, unknown> = { eventId: uuid(value, "eventId") };
+    const result: Record<string, unknown> = { eventId: eventIdentifier(value, "eventId") };
     if ("title" in value) result.title = str(value, "title", 300, true);
     if ("description" in value) result.description = str(value, "description", 8000, false, true);
     if ("location" in value) result.location = str(value, "location", 500);
@@ -563,7 +698,7 @@ export const FOLIO_AI_ACTIONS: readonly AIActionDefinition[] = [
   }),
   workspaceAction("delete_calendar_event", "Delete calendar event", "Delete a Google Calendar event.", "destructive", {
     eventId: { type: "string", label: "Event ID", required: true },
-  }, (input) => ({ eventId: uuid(isObject(input) ? input : {}, "eventId") })),
+  }, (input) => ({ eventId: eventIdentifier(isObject(input) ? input : {}, "eventId") })),
 
   /* Reminders */
   workspaceAction("list_reminders", "List reminders", "List configured task reminders.", "none", {}, () => ({})),
@@ -589,20 +724,28 @@ export const FOLIO_AI_ACTIONS: readonly AIActionDefinition[] = [
 
 export const ACTION_BY_ID: Record<string, AIActionDefinition> = Object.fromEntries(FOLIO_AI_ACTIONS.map(action => [action.id, action]));
 
-export function validateActionPlan(input: unknown): { id: string; params: Record<string, unknown> }[] {
+export type ValidAction = { id: string; params: Record<string, unknown> };
+
+/**
+ * Checks one step of a plan. `index` is its place in the plan (0 is the first step); it only appears in the
+ * error message, so a person (or the model) can tell which step is meant.
+ */
+export function validateOneAction(entry: unknown, index: number): ValidAction {
+  if (!isObject(entry) || typeof entry.id !== "string") throw new ActionValidationError(`Action ${index + 1} is missing an id.`);
+  const action = ACTION_BY_ID[entry.id];
+  if (!action) throw new ActionValidationError(`Action ${index + 1} (“${entry.id.slice(0, 60)}”) is not one of Folio AI’s actions.`);
+  try {
+    return { id: action.id, params: action.validate(entry.params) };
+  } catch (error) {
+    if (error instanceof ActionValidationError) throw new ActionValidationError(`Action ${index + 1} (${action.id}): ${error.message}`);
+    throw error;
+  }
+}
+
+export function validateActionPlan(input: unknown): ValidAction[] {
   if (!Array.isArray(input) || input.length === 0) throw new ActionValidationError("The plan has no actions.");
   if (input.length > MAX_PLAN_ACTIONS) throw new ActionValidationError(`The plan has ${input.length} actions; one plan can hold at most ${MAX_PLAN_ACTIONS}. Use the bulk actions (create_tasks, create_milestones) to make it shorter.`);
-  return input.map((entry, index) => {
-    if (!isObject(entry) || typeof entry.id !== "string") throw new ActionValidationError(`Action ${index + 1} is missing an id.`);
-    const action = ACTION_BY_ID[entry.id];
-    if (!action) throw new ActionValidationError(`Action ${index + 1} (“${entry.id.slice(0, 60)}”) is not one of Folio AI’s actions.`);
-    try {
-      return { id: action.id, params: action.validate(entry.params) };
-    } catch (error) {
-      if (error instanceof ActionValidationError) throw new ActionValidationError(`Action ${index + 1} (${action.id}): ${error.message}`);
-      throw error;
-    }
-  });
+  return input.map((entry, index) => validateOneAction(entry, index));
 }
 
 export { ActionValidationError };

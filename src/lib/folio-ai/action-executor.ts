@@ -19,13 +19,15 @@ import { globalSearch } from "@/lib/search-service";
 import { SearchInputError } from "@/lib/search-types";
 import { processUserReminders, removeTaskReminder, rowToTaskReminder, upsertTaskReminder } from "@/lib/reminder-processor";
 import { db } from "@/db";
-import { taskReminders } from "@/db/schema";
+import { notificationPreferences, taskReminders } from "@/db/schema";
 import { eq } from "drizzle-orm";
+import { CALENDAR_ACTION_IDS } from "@/lib/folio-ai/calendar-access";
+import { runCalendarAction, type CalendarBackend } from "@/lib/folio-ai/calendar-steps";
+import { getAIPreferences } from "@/lib/folio-ai/preferences";
+import { forwardedSignIn } from "@/lib/request-origin";
+import type { CalendarAccess } from "@/lib/folio-ai/types";
 
 type User = { id: string };
-
-const quote = (value: unknown) => `“${String(value ?? "")}”`;
-const without = (params: Row, ...keys: string[]): Row => Object.fromEntries(Object.entries(params).filter(([key]) => !keys.includes(key)));
 
 /** The plain-English sentence for a failure the person can act on, or null for an unexpected one. */
 function explain(error: unknown): string | null {
@@ -43,6 +45,21 @@ function backendFor(): Pick<ActionBackend, "explain"> {
 interface Context {
   userId: string;
   request: Request;
+  /** What Folio AI may do with the calendar, and the person's timezone. Read once per plan, when first needed. */
+  calendar(): Promise<{ access: CalendarAccess; timezone: string }>;
+}
+
+async function readCalendarSettings(userId: string): Promise<{ access: CalendarAccess; timezone: string }> {
+  try {
+    const [{ preferences }, [regional]] = await Promise.all([
+      getAIPreferences(userId),
+      db.select({ timezone: notificationPreferences.timezone }).from(notificationPreferences).where(eq(notificationPreferences.userId, userId)).limit(1),
+    ]);
+    return { access: preferences.calendarAccess, timezone: regional?.timezone || "UTC" };
+  } catch (error) {
+    // Without knowing what was allowed, nothing is done to the calendar.
+    throw plainFailure(backendFor(), error);
+  }
 }
 
 const plainFailure = (backend: Pick<ActionBackend, "explain">, error: unknown): ActionExecutionError => runnerFailure(backend, error);
@@ -56,11 +73,8 @@ const plainFailure = (backend: Pick<ActionBackend, "explain">, error: unknown): 
  * same sign-in the person used (cookie on the web, Bearer token on the desktop app).
  */
 async function callCalendarRoute(ctx: Context, method: "GET" | "POST" | "PATCH" | "DELETE", eventId: string | null, search: string, body?: unknown): Promise<Row> {
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
-  const cookie = ctx.request.headers.get("cookie");
-  const authorization = ctx.request.headers.get("authorization");
-  if (cookie) headers.Cookie = cookie;
-  if (authorization) headers.Authorization = authorization;
+  // Where the request came from travels with it: without that, the route refuses a change made from the website.
+  const headers: Record<string, string> = { "content-type": "application/json", ...forwardedSignIn(ctx.request) };
   const url = `http://folio.internal/api/integrations/google/events${eventId ? `/${encodeURIComponent(eventId)}` : ""}${search}`;
   const forward = new Request(url, { method, headers, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
   let response: Response;
@@ -81,31 +95,23 @@ async function callCalendarRoute(ctx: Context, method: "GET" | "POST" | "PATCH" 
   return data;
 }
 
-async function runCalendarStep(ctx: Context, action: AIActionDefinition, params: Row): Promise<AIActionResult> {
-  switch (action.id) {
-    case "list_calendar_events": {
-      const from = (params.from as string) ?? new Date(Date.now() - 7 * 86_400_000).toISOString().slice(0, 10);
-      const to = (params.to as string) ?? new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10);
+/** The calendar as this server reaches it: through its own Google Calendar routes. */
+function serverCalendar(ctx: Context): CalendarBackend {
+  return {
+    async list(from, to) {
       const data = await callCalendarRoute(ctx, "GET", null, `?from=${from}&to=${to}`);
-      if (data.connected === false) throw new ActionExecutionError("Google Calendar isn’t connected. Connect it in Settings → Integrations first.");
-      const events = (Array.isArray(data.events) ? data.events : []) as Row[];
-      return { actionId: action.id, ok: true, summary: `Found ${plural(events.length, "calendar event")}${events.length ? `: ${events.slice(0, 5).map(entry => quote(entry.title)).join(", ")}${events.length > 5 ? "…" : ""}` : ""}.`, result: { events: events.slice(0, 20) } };
-    }
-    case "create_calendar_event": {
-      const data = await callCalendarRoute(ctx, "POST", null, "", params);
-      return { actionId: action.id, ok: true, summary: `Created calendar event ${quote((data.event as Row | undefined)?.title ?? params.title)}.`, result: { id: (data.event as Row | undefined)?.id } };
-    }
-    case "update_calendar_event": {
-      const data = await callCalendarRoute(ctx, "PATCH", String(params.eventId), "", without(params, "eventId"));
-      return { actionId: action.id, ok: true, summary: `Updated calendar event ${quote((data.event as Row | undefined)?.title ?? "")}.`, result: { id: (data.event as Row | undefined)?.id } };
-    }
-    case "delete_calendar_event": {
-      await callCalendarRoute(ctx, "DELETE", String(params.eventId), "");
-      return { actionId: action.id, ok: true, summary: "Deleted the calendar event.", result: { deleted: true } };
-    }
-    default:
-      throw new ActionExecutionError(`“${action.id}” is not something Folio AI can do yet.`);
-  }
+      return { connected: data.connected !== false, events: (Array.isArray(data.events) ? data.events : []) as Row[] };
+    },
+    async create(params) {
+      return ((await callCalendarRoute(ctx, "POST", null, "", params)).event ?? {}) as Row;
+    },
+    async update(eventId, params) {
+      return ((await callCalendarRoute(ctx, "PATCH", eventId, "", params)).event ?? {}) as Row;
+    },
+    async remove(eventId) {
+      await callCalendarRoute(ctx, "DELETE", eventId, "");
+    },
+  };
 }
 
 async function runReminderStep(ctx: Context, action: AIActionDefinition, params: Row): Promise<AIActionResult> {
@@ -141,7 +147,7 @@ async function runReminderStep(ctx: Context, action: AIActionDefinition, params:
   }
 }
 
-const CALENDAR_ACTIONS = new Set(["list_calendar_events", "create_calendar_event", "update_calendar_event", "delete_calendar_event"]);
+const CALENDAR_ACTIONS = new Set<string>(CALENDAR_ACTION_IDS);
 const REMINDER_ACTIONS = new Set(["list_reminders", "create_reminder", "cancel_reminder", "delete_reminder"]);
 
 export async function executeAIActions(
@@ -149,7 +155,8 @@ export async function executeAIActions(
   actions: { id: string; params: Record<string, unknown> }[],
   request: Request,
 ): Promise<AIActionResult[]> {
-  const ctx: Context = { userId: user.id, request };
+  let calendarSettings: ReturnType<typeof readCalendarSettings> | null = null;
+  const ctx: Context = { userId: user.id, request, calendar: () => (calendarSettings ??= readCalendarSettings(user.id)) };
   const backend: ActionBackend = {
     async mutate(method, body) {
       return runWorkspaceMutation(user.id, method as Method, body, { deferReminders: true });
@@ -162,7 +169,7 @@ export async function executeAIActions(
     },
     explain,
     async extraStep(action, params) {
-      if (CALENDAR_ACTIONS.has(action.id)) return runCalendarStep(ctx, action, params);
+      if (CALENDAR_ACTIONS.has(action.id)) return runCalendarAction(action, params, await ctx.calendar(), serverCalendar(ctx));
       if (REMINDER_ACTIONS.has(action.id)) return runReminderStep(ctx, action, params);
       return null;
     },

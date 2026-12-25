@@ -27,12 +27,16 @@ export type BYOKProviderId =
   | "groq"
   | "cohere"
   | "ollama"
-  | "lmstudio";
+  | "lmstudio"
+  | "folio-ai"
+  | "folio-ai-lite";
 
 /** AI apps that run on the person's own computer. */
 export type LocalProviderId = "ollama" | "lmstudio";
+/** Folio's own models, downloaded to and run on the person's computer by the desktop app. */
+export type OnDeviceProviderId = "folio-ai" | "folio-ai-lite";
 /** Providers reached over the internet. */
-export type CloudProviderId = Exclude<BYOKProviderId, LocalProviderId>;
+export type CloudProviderId = Exclude<BYOKProviderId, LocalProviderId | OnDeviceProviderId>;
 
 /** How the provider is spoken to over the network. */
 export interface ProviderWire {
@@ -90,6 +94,8 @@ export interface BYOKProviderMeta {
   keyHint: string;
   /** Runs on the person's own computer: needs no key, and only the desktop app can reach it. */
   local?: boolean;
+  /** One of Folio's own models, run by the desktop app itself (Folio AI, Folio AI Lite). Needs no key and no other app. */
+  onDevice?: boolean;
   /** An extra sentence for when a key is refused, where keys from another site or region are a common mix-up. */
   authHint?: string;
   wire: ProviderWire;
@@ -115,6 +121,13 @@ export const CLOUD_PROVIDER_IDS: BYOKProviderId[] = [
 
 /** AI apps that run on the person's own computer. Optional, and only offered in the desktop app's local mode. */
 export const LOCAL_PROVIDER_IDS: BYOKProviderId[] = ["ollama", "lmstudio"];
+
+/**
+ * Folio AI and Folio AI Lite. They are not "saved keys": which one is in use is kept on the computer itself (see
+ * @/lib/desktop/ondevice-choice), so they are left out of BYOK_PROVIDER_IDS, which is what Folio's server and its
+ * database accept.
+ */
+export const ONDEVICE_PROVIDER_IDS: OnDeviceProviderId[] = ["folio-ai", "folio-ai-lite"];
 
 export const BYOK_PROVIDER_IDS: BYOKProviderId[] = [...CLOUD_PROVIDER_IDS, ...LOCAL_PROVIDER_IDS];
 
@@ -580,6 +593,53 @@ export const BYOK_PROVIDERS: Record<BYOKProviderId, BYOKProviderMeta> = {
       modelList: { format: "openai", url: "http://localhost:1234/v1/models" },
     },
   },
+  "folio-ai": {
+    id: "folio-ai",
+    shortLabel: "Folio AI",
+    label: "Folio AI (runs on this computer)",
+    brand: "Folio AI",
+    logo: "folio-ai",
+    defaultModel: "folio-ai",
+    models: [{ id: "folio-ai", label: "Folio AI — reads text and pictures" }],
+    keyUrl: "https://ai.google.dev/gemma/terms",
+    website: "https://github.com/PratikPrasad1813/Folio",
+    keyLabel: "Gemma terms",
+    keyHint: "No key needed",
+    onDevice: true,
+    wire: {
+      protocol: "openai",
+      // The address is made fresh each time Folio AI starts (see @/lib/desktop/ondevice-choice).
+      lengthField: "max_tokens",
+      minOutputTokens: 256,
+      outputMultiplier: 1,
+      streamUsage: true,
+      thinkingStyle: "effort",
+      modelList: { format: "openai", url: "http://127.0.0.1/v1/models" },
+    },
+  },
+  "folio-ai-lite": {
+    id: "folio-ai-lite",
+    shortLabel: "Folio AI Lite",
+    label: "Folio AI Lite (runs on this computer)",
+    brand: "Folio AI Lite",
+    logo: "folio-ai",
+    defaultModel: "folio-ai-lite",
+    models: [{ id: "folio-ai-lite", label: "Folio AI Lite — smaller and faster, text only" }],
+    keyUrl: "https://ai.google.dev/gemma/terms",
+    website: "https://github.com/PratikPrasad1813/Folio",
+    keyLabel: "Gemma terms",
+    keyHint: "No key needed",
+    onDevice: true,
+    wire: {
+      protocol: "openai",
+      lengthField: "max_tokens",
+      minOutputTokens: 256,
+      outputMultiplier: 1,
+      streamUsage: true,
+      thinkingStyle: "effort",
+      modelList: { format: "openai", url: "http://127.0.0.1/v1/models" },
+    },
+  },
 };
 
 export function isBYOKProviderId(value: unknown): value is BYOKProviderId {
@@ -594,4 +654,14 @@ export function isCloudProviderId(value: unknown): value is CloudProviderId {
 /** An AI app on the person's own computer (Ollama, LM Studio). */
 export function isLocalProviderId(value: unknown): value is LocalProviderId {
   return typeof value === "string" && (LOCAL_PROVIDER_IDS as string[]).includes(value);
+}
+
+/** One of Folio's own on-computer models. Never sent to Folio's server. */
+export function isOnDeviceProviderId(value: unknown): value is OnDeviceProviderId {
+  return typeof value === "string" && (ONDEVICE_PROVIDER_IDS as string[]).includes(value);
+}
+
+/** Needs no key: Ollama, LM Studio, Folio AI and Folio AI Lite. */
+export function isKeylessProviderId(value: unknown): boolean {
+  return isLocalProviderId(value) || isOnDeviceProviderId(value);
 }

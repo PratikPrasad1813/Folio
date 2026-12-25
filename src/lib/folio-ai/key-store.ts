@@ -7,7 +7,7 @@
  * browser: callers get the last four characters and nothing else.
  */
 import { createHash } from "node:crypto";
-import { and, desc, eq, ne, sql } from "drizzle-orm";
+import { and, desc, eq, ne, notLike, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { ensureSchema } from "@/db/migrate";
 import { authRateLimits, folioAiKeys } from "@/db/schema";
@@ -142,7 +142,8 @@ export async function deleteAIKey(userId: string, provider: BYOKProviderId): Pro
       .returning({ active: folioAiKeys.active });
     if (removed?.active) {
       // The key in use was removed: hand over to the most recently saved one that is left.
-      const [next] = await tx.select({ id: folioAiKeys.id }).from(folioAiKeys).where(eq(folioAiKeys.userId, userId)).orderBy(desc(folioAiKeys.updatedAt)).limit(1);
+      // (A saved web-search key lives in the same table, under a name starting "search-"; it is never an AI key.)
+      const [next] = await tx.select({ id: folioAiKeys.id }).from(folioAiKeys).where(and(eq(folioAiKeys.userId, userId), notLike(folioAiKeys.provider, "search-%"))).orderBy(desc(folioAiKeys.updatedAt)).limit(1);
       if (next) await tx.update(folioAiKeys).set({ active: true }).where(eq(folioAiKeys.id, next.id));
     }
   });

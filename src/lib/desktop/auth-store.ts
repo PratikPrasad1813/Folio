@@ -35,7 +35,7 @@ import { desktopApiUrl } from "@/lib/desktop/api-base";
 import { DESKTOP_FLOW_VERSION, flowIdFromSecret, matchCode } from "@/lib/desktop-handoff";
 import { setDesktopFetchAuthToken } from "@/lib/desktop/fetch-bridge";
 import { LOCAL_SESSION_EXPIRES, LOCAL_SESSION_TOKEN, setLocalMode } from "@/lib/desktop/local-mode";
-import { ensureLocalUser } from "@/lib/desktop/local-user";
+import { ensureLocalUser, readLocalUser } from "@/lib/desktop/local-user";
 import {
   clearLocalAuth,
   initLocalDb,
@@ -110,7 +110,7 @@ export async function getDesktopSession(): Promise<DesktopSession | null> {
       setDesktopFetchAuthToken(null);
       return null;
     }
-    const user = parsed as User;
+    let user = parsed as User;
     if (!user.id || typeof row.token !== "string" || !row.token) {
       setDesktopFetchAuthToken(null);
       return null;
@@ -121,6 +121,12 @@ export async function getDesktopSession(): Promise<DesktopSession | null> {
     // Keep the fetch bridge's Bearer header in lockstep with the stored
     // session (boot, re-reads by the sync engine, token refreshes).
     setDesktopFetchAuthToken(local ? null : row.token);
+    if (local) {
+      // The saved session can be older than the profile (a name or a welcome answer changed since). The profile
+      // on this computer is the one that is current, and it says whether the welcome questions were answered.
+      const current = await readLocalUser().catch(() => null);
+      if (current && current.id === user.id) user = current;
+    }
     return { user, token: row.token, expiresAt: row.expires_at };
   } catch {
     // A corrupt auth row, or a database that is busy for a moment, must never brick the shell: treat it as
@@ -322,6 +328,24 @@ export async function startLocalSession(name: string): Promise<DesktopSession> {
     updated_at: new Date().toISOString(),
   });
   const session: DesktopSession = { user, token: LOCAL_SESSION_TOKEN, expiresAt: LOCAL_SESSION_EXPIRES };
+  emitSessionChange({ state: "authenticated", session });
+  return session;
+}
+
+/**
+ * Brings a local user's saved session up to date with their profile (after the welcome questions, say) and tells the
+ * app. Unlike saving an account session, this never leaves local mode.
+ */
+export async function refreshLocalSession(): Promise<DesktopSession | null> {
+  const session = await getDesktopSession();
+  if (!session || !isLocalSession(session)) return session;
+  await writeLocalAuth({
+    user_id: session.user.id,
+    user_json: JSON.stringify(session.user),
+    token: session.token,
+    expires_at: session.expiresAt,
+    updated_at: new Date().toISOString(),
+  });
   emitSessionChange({ state: "authenticated", session });
   return session;
 }

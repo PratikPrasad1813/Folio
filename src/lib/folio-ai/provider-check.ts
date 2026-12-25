@@ -8,7 +8,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { AIRequestError } from "@/lib/folio-ai/errors";
 import { streamBYOKChat, type BYOKConfig } from "@/lib/folio-ai/byok-service";
 import { explainProviderError, redactSecrets, type RequestOrigin } from "@/lib/folio-ai/provider-errors";
-import { BYOK_PROVIDERS, isLocalProviderId, type BYOKProviderId } from "@/lib/folio-ai/provider-catalog";
+import { BYOK_PROVIDERS, isKeylessProviderId, isLocalProviderId, isOnDeviceProviderId, type BYOKProviderId } from "@/lib/folio-ai/provider-catalog";
 import { buildModelList, loadDirectory } from "@/lib/folio-ai/model-directory";
 import { plainModel, type ModelInfo } from "@/lib/folio-ai/model-info";
 
@@ -22,7 +22,7 @@ const LOCAL_TEST_TIMEOUT_MS = 120_000;
 
 /** Sends one tiny message and reports whether the key, the model and the provider all work. */
 export async function testConnection(config: BYOKConfig): Promise<ConnectionTestResult> {
-  const local = isLocalProviderId(config.provider);
+  const local = isKeylessProviderId(config.provider);
   const timeout = local ? LOCAL_TEST_TIMEOUT_MS : TEST_TIMEOUT_MS;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
@@ -36,7 +36,7 @@ export async function testConnection(config: BYOKConfig): Promise<ConnectionTest
       onToken: token => { reply += token; },
     });
     if (!reply.trim()) {
-      return { ok: false, code: "provider_empty", message: `${local ? "The app answered" : "The key works"}, but this model sent back no text. Pick another model and test again.` };
+      return { ok: false, code: "provider_empty", message: `${isOnDeviceProviderId(config.provider) ? `${BYOK_PROVIDERS[config.provider].shortLabel} started` : local ? "The app answered" : "The key works"}, but this model sent back no text. Try again.` };
     }
     return { ok: true, latencyMs: Date.now() - started, model: config.model, reply: reply.trim().slice(0, 40) };
   } catch (error) {
@@ -219,6 +219,11 @@ export interface ModelListOptions {
 
 /** The models to choose from, newest first, each with what it can do. */
 export async function listModelInfo(provider: BYOKProviderId, apiKey: string, options: ModelListOptions = {}): Promise<ModelInfo[]> {
+  // Folio AI and Folio AI Lite are one fixed model each.
+  if (isOnDeviceProviderId(provider)) {
+    const meta = BYOK_PROVIDERS[provider];
+    return meta.models.map(model => ({ ...plainModel(model.id, model.label), images: provider === "folio-ai", described: true }));
+  }
   const listed = await listProviderModels(provider, apiKey, options.device);
   if (isLocalProviderId(provider)) return describeLocalModels(provider, listed, options.device?.fetch ?? fetch);
   const directory = await loadDirectory({ fetch: options.device?.fetch, url: options.directoryUrl });

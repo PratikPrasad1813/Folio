@@ -7,14 +7,17 @@ import {
   BYOK_PROVIDER_IDS,
   CLOUD_PROVIDER_IDS,
   LOCAL_PROVIDER_IDS,
+  ONDEVICE_PROVIDER_IDS,
 } from "@/lib/folio-ai/provider-catalog";
 
 const readJson = (path: string) => JSON.parse(readFileSync(resolve(path), "utf8"));
 
 test("every provider is complete and has its logo", () => {
   assert.equal(new Set(BYOK_PROVIDER_IDS).size, BYOK_PROVIDER_IDS.length, "a provider is listed twice");
-  assert.deepEqual(Object.keys(BYOK_PROVIDERS).sort(), [...BYOK_PROVIDER_IDS].sort());
-  for (const id of BYOK_PROVIDER_IDS) {
+  // Folio AI and Folio AI Lite are in the catalog but are not providers a key can be saved for.
+  assert.equal(BYOK_PROVIDER_IDS.some(id => (ONDEVICE_PROVIDER_IDS as readonly string[]).includes(id)), false, "an on-computer model must not be a key provider");
+  assert.deepEqual(Object.keys(BYOK_PROVIDERS).sort(), [...BYOK_PROVIDER_IDS, ...ONDEVICE_PROVIDER_IDS].sort());
+  for (const id of [...BYOK_PROVIDER_IDS, ...ONDEVICE_PROVIDER_IDS]) {
     const meta = BYOK_PROVIDERS[id];
     assert.equal(meta.id, id);
     assert.ok(meta.label && meta.shortLabel && meta.brand && meta.keyHint && meta.keyLabel, `${id} is missing a name or hint`);
@@ -56,7 +59,9 @@ test("the desktop app is allowed to reach every provider a local user can pick",
   };
   const http = capability.permissions.find(entry => typeof entry !== "string" && entry.identifier === "http:default");
   assert.ok(http && typeof http !== "string" && http.allow, "the desktop app has no network allow list");
-  const allowed = new Set(http.allow!.map(entry => new URL(entry.url).origin));
+  // An entry with a wildcard port ("http://127.0.0.1:*") is Folio AI's own engine on this computer, not a provider.
+  const allowed = new Set(http.allow!.filter(entry => !entry.url.includes(":*")).map(entry => new URL(entry.url).origin));
+  assert.ok(http.allow!.some(entry => entry.url === "http://127.0.0.1:*"), "Folio AI's own engine on this computer must be reachable");
   for (const id of BYOK_PROVIDER_IDS) {
     const meta = BYOK_PROVIDERS[id];
     for (const url of [meta.wire.baseURL, listUrl(meta.wire.modelList)]) {

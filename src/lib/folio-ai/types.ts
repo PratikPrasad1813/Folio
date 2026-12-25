@@ -75,12 +75,16 @@ export type AssistantPresentation = "neutral" | "feminine" | "masculine" | "cust
 export type AssistantStyle = "professional" | "friendly" | "concise" | "motivational" | "calm";
 export const ASSISTANT_PRESENTATIONS: AssistantPresentation[] = ["neutral", "feminine", "masculine", "custom"];
 export const ASSISTANT_STYLES: AssistantStyle[] = ["professional", "friendly", "concise", "motivational", "calm"];
+/** What Folio AI may do with Google Calendar: nothing, read it, or read it and (with approval) write to it. */
+export type CalendarAccess = "off" | "read" | "write";
+export const CALENDAR_ACCESS: CalendarAccess[] = ["off", "read", "write"];
 export interface AIPreferences {
   assistantName: string;
   presentation: AssistantPresentation;
   style: AssistantStyle;
   modelPreference: "automatic" | "lightweight" | "balanced" | "high";
   selectedModelId: string | null;
+  calendarAccess: CalendarAccess;
 }
 
 export interface AIActionPlan {

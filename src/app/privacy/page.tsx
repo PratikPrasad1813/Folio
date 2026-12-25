@@ -7,7 +7,7 @@ import { CLOUD_PROVIDER_NAMES, LOCAL_PROVIDER_NAMES } from "@/lib/folio-ai/provi
 export const metadata: Metadata = {
   title: `Privacy Policy — Folio V${RELEASE_LABEL}`,
   description:
-    `Comprehensive Privacy Policy for Folio V${RELEASE_LABEL} detailing data collection, AES-256-GCM encryption, BYOK AI transfers, local-user mode, Google Calendar Limited Use, retention schedules, account deletion, and exceptions.`,
+    `Comprehensive Privacy Policy for Folio V${RELEASE_LABEL} detailing data collection, AES-256-GCM encryption, BYOK AI transfers, local-user mode, Folio AI on your computer, web search, Google Calendar Limited Use, retention schedules, account deletion, and exceptions.`,
 };
 
 const SECTIONS = [
@@ -49,7 +49,7 @@ export default function PrivacyPage() {
             <strong>Version:</strong> Folio V{RELEASE_LABEL} (<code>{DESKTOP_APP_VERSION}</code>)
           </span>
           <span>
-            <strong>Effective Date:</strong> December 18, 2026
+            <strong>Effective Date:</strong> December 25, 2026
           </span>
           <span>
             <strong>Source Audit:</strong> <code>src/db/schema.ts</code> &amp;{" "}
@@ -206,8 +206,9 @@ export default function PrivacyPage() {
             <li>
               A live workspace snapshot read at request time: today&rsquo;s date/time in your
               timezone, active projects and milestone progress, open tasks (overdue first) and
-              subtasks, recent weekly completions, ideas, daily workload counts, and—if Google
-              Calendar is connected—the next 7 days of calendar events; and
+              subtasks, recent weekly completions, ideas, daily workload counts, and—only if you
+              allowed Folio AI to read your Google Calendar in AI Settings (it is off until you do)—the
+              next 7 days of calendar events; and
             </li>
             <li>
               Any pictures, PDFs, sound or text files you attach to that message, and only when the
@@ -233,8 +234,8 @@ export default function PrivacyPage() {
           </p>
           <ul>
             <li>
-              <strong>Third-Party AI Processing:</strong> Inference is <strong>not</strong>{" "}
-              on-device or private to Folio&rsquo;s server. Your prompts and workspace snapshot leave
+              <strong>Third-Party AI Processing:</strong> With a cloud provider, the AI does{" "}
+              <strong>not</strong> run on your device or privately on Folio&rsquo;s server. Your prompts and workspace snapshot leave
               Folio and are processed by your selected AI provider under that provider&rsquo;s own
               privacy policy, retention logs, safety monitoring, and API data-use terms.
             </li>
@@ -265,9 +266,9 @@ export default function PrivacyPage() {
             folder. When you use Folio AI, the app sends your prompt, the workspace snapshot above
             and any attached files <strong>straight from your computer to your chosen AI
             provider</strong>; nothing passes through Folio. The provider&rsquo;s own privacy terms
-            apply to that request exactly as in 4.3. Calendar sync and reminders need a Folio
-            account and are not available in this mode. If you later sign in to an account, the app
-            asks before it adds any of your local work to it.
+            apply to that request exactly as in 4.3. Google Calendar works without an account (see
+            5.6). Reminders need a Folio account. If you later sign in to an account, the app asks
+            before it adds any of your local work to it.
           </p>
           <p>
             4.5 <strong>Local AI apps (optional).</strong> In the desktop app you may instead point
@@ -280,6 +281,26 @@ export default function PrivacyPage() {
             and what each can do (attachments, thinking levels), Folio asks the provider for its
             model list with your key and reads a public, openly maintained model directory
             (models.dev). Those requests contain no part of your workspace, prompts or files.
+          </p>
+          <p>
+            4.7 <strong>Folio AI on your computer (desktop app).</strong> <em>Folio AI</em> and{" "}
+            <em>Folio AI Lite</em> are AI models that run on your own computer. While one of them is
+            selected, your prompts, the workspace snapshot, attached files and calendar events are
+            read by the model on your computer and are not sent to any AI provider. To set one up,
+            the app downloads the engine that runs it (llama.cpp, from GitHub) and the model files
+            (from Hugging Face). Those services receive your IP address, as with any download, and no
+            part of your workspace. If you have a Folio account, your AI chats are still saved to your
+            account as usual, so they appear on your other devices.
+          </p>
+          <p>
+            4.8 <strong>Web search (optional).</strong> Folio AI can search the web only if you add
+            your own search key (Tavily or Brave Search) in AI Settings. The AI writes a few search
+            words from your request, and only those words are sent to that service, under its own
+            terms. Search words can contain details from what you asked, so do not ask it to search
+            for secrets. With a Folio account and a cloud AI, Folio&rsquo;s server makes the search and
+            keeps your search key encrypted in the same way as your AI key. As a Folio local user, or
+            with Folio AI on your computer, the search goes straight from your computer and the key is
+            kept in your computer&rsquo;s password store.
           </p>
         </section>
 
@@ -300,7 +321,9 @@ export default function PrivacyPage() {
             AES-256-GCM in <code>folio_google_accounts</code>. Selected calendars and events (up to
             a bounded 400-day initial history, tracked via incremental Google <code>syncToken</code>
             ) are mirrored in PostgreSQL solely to display your schedule alongside tasks, include
-            upcoming week context when you invoke Folio AI, and create/update events you request.
+            upcoming week context when you invoke Folio AI with calendar permission, and create,
+            change or delete events you approve. (This mirror is for people with a Folio account; see
+            5.6 for Folio local users.)
           </p>
           <p>
             5.3 <strong>Google API Services User Data Policy (Limited Use).</strong> Folio&rsquo;s
@@ -320,10 +343,11 @@ export default function PrivacyPage() {
               Google Calendar data is used strictly to provide or improve user-facing workspace and
               calendar features visible in Folio.
             </li>
+            <li>Folio does not use Google Calendar data to develop, improve or train AI models.</li>
             <li>
               Google data is never transferred or sold to data brokers, advertisers, or third parties,
-              except to your own explicitly configured BYOK AI provider when you ask Folio AI to
-              inspect your upcoming 7-day schedule, or as required for security/legal compliance.
+              except to the AI provider you configured when you have allowed Folio AI to read your
+              calendar, or as required for security/legal compliance.
             </li>
             <li>
               Human access to Google data does not occur unless you affirmatively request support
@@ -344,6 +368,23 @@ export default function PrivacyPage() {
               myaccount.google.com/permissions
             </a>
             .
+          </p>
+          <p>
+            5.5 <strong>What Folio AI may do with your calendar.</strong> You choose in AI Settings:
+            <em> Off</em> (the starting choice), <em>Read</em>, or <em>Read and write</em>. With Off,
+            Folio AI is shown no events and can do nothing to your calendar. With Read it can see
+            events but not change them. With Read and write it can propose adding, moving and deleting
+            events; nothing happens until you approve the plan. Events Folio AI adds say
+            &ldquo;Added by Folio AI&rdquo; and carry a hidden mark saying so, and you can undo the
+            events a plan added.
+          </p>
+          <p>
+            5.6 <strong>Google Calendar for a Folio local user.</strong> Without a Folio account, your
+            computer signs in to Google itself, in your own browser, and talks to Google directly.
+            The lasting Google key is kept in your computer&rsquo;s password store (or in a private file
+            if there is none). Events are read from Google when needed and are not copied to
+            Folio&rsquo;s servers or database. Disconnecting, or &ldquo;Delete my data&rdquo;, removes the
+            key from your computer and asks Google to withdraw the permission.
           </p>
         </section>
 

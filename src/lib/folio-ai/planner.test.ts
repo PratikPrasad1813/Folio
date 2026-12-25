@@ -123,9 +123,67 @@ test("plans can be big: milestones, tasks with sub-tasks, refs, and up to the bu
   assert.throws(() => validateActionPlan([{ id: "create_tasks", params: { tasks: [...tasks, { title: "one too many" }] } }]), /1–40 tasks/);
 });
 
-test("dates must be real, start before due, and ids must be real or refs", () => {
+test("dates must be real, and ids must be real or refs", () => {
   assert.throws(() => validateActionPlan([{ id: "create_task", params: { title: "x", dueDate: "2026-02-30" } }]), /real date/);
-  assert.throws(() => validateActionPlan([{ id: "create_task", params: { title: "x", startDate: "2026-12-10", dueDate: "2026-12-01" } }]), /start date must be on or before/);
+  assert.throws(() => validateActionPlan([{ id: "create_task", params: { title: "x", dueDate: "next Friday" } }]), /real date/);
+  assert.throws(() => validateActionPlan([{ id: "create_task", params: { title: "x", dueDate: "4 December" } }]), /real date/);
   assert.throws(() => validateActionPlan([{ id: "update_task", params: { taskId: "the first one", priority: "High" } }]), /not an id from the workspace snapshot/);
   assert.doesNotThrow(() => validateActionPlan([{ id: "update_task", params: { taskId: T1, priority: "high" } }]));
+});
+
+test("a start date after the due date is dropped instead of failing the plan", () => {
+  const [task] = validateActionPlan([{ id: "create_task", params: { title: "x", startDate: "2026-12-10", dueDate: "2026-12-01" } }]);
+  assert.equal(task.params.startDate, null);
+  assert.equal(task.params.dueDate, "2026-12-01");
+  const [project] = validateActionPlan([{ id: "create_project", params: { name: "p", startDate: "2027-02-01", dueDate: "2027-01-01" } }]);
+  assert.equal(project.params.startDate, null);
+  assert.equal(project.params.dueDate, "2027-01-01");
+  const [update] = validateActionPlan([{ id: "update_project", params: { projectId: P1, startDate: "2027-02-01", dueDate: "2027-01-01" } }]);
+  assert.equal("startDate" in update.params, false);
+  assert.equal(update.params.dueDate, "2027-01-01");
+  const [range] = validateActionPlan([{ id: "list_calendar_events", params: { from: "2026-12-10", to: "2026-12-01" } }]);
+  assert.deepEqual(range.params, { from: "2026-12-01", to: "2026-12-10" });
+});
+
+test("dates, minutes, ids and words are read the way models write them", () => {
+  const [task] = validateActionPlan([
+    { id: "create_task", params: { title: "x", dueDate: "4th December 2026", startDate: "2026/12/01", estimateMinutes: "1h30m", priority: "critical", status: "doing", ref: "my first task!" } },
+  ]);
+  assert.equal(task.params.dueDate, "2026-12-04");
+  assert.equal(task.params.startDate, "2026-12-01");
+  assert.equal(task.params.estimateMinutes, 90);
+  assert.equal(task.params.priority, "Urgent");
+  assert.equal(task.params.status, "in_progress");
+  assert.equal(task.params.ref, "my_first_task");
+  const [monthFirst] = validateActionPlan([{ id: "create_task", params: { title: "x", dueDate: "Jan 27, 2027" } }]);
+  assert.equal(monthFirst.params.dueDate, "2027-01-27");
+  const [half] = validateActionPlan([{ id: "create_task", params: { title: "x", estimateMinutes: "1.5 hours" } }]);
+  assert.equal(half.params.estimateMinutes, 90);
+  // “urgent” is “High” for a project, which has no “Urgent”
+  const [project] = validateActionPlan([{ id: "create_project", params: { name: "p", priority: "urgent", status: "paused", color: "not-a-colour" } }]);
+  assert.equal(project.params.priority, "High");
+  assert.equal(project.params.status, "On hold");
+  assert.equal(project.params.color, "violet");
+  // an id written inside a label is still that item's id
+  const [labelled] = validateActionPlan([{ id: "update_task", params: { taskId: `[${T1.toUpperCase()}] Finish arithmetic progressions`, priority: "High" } }]);
+  assert.equal(labelled.params.taskId, T1);
+  assert.throws(() => validateActionPlan([{ id: "update_task", params: { taskId: `${T1} and ${P1}`, priority: "High" } }]), /not an id/);
+  const [bulk] = validateActionPlan([{ id: "update_tasks", params: { taskIds: `${T1}, ${T2}`, status: "complete" } }]);
+  assert.deepEqual(bulk.params.taskIds, [T1, T2]);
+  assert.equal(bulk.params.status, "done");
+});
+
+test("calendar events: space between date and time, one-day events without a proper end", () => {
+  const [timed] = validateActionPlan([{ id: "create_calendar_event", params: { title: "Study", start: "2026-12-20 09:00+05:30", end: "2026-12-20 10:00+05:30" } }]);
+  assert.equal(timed.params.start, "2026-12-20T09:00+05:30");
+  const [allDay] = validateActionPlan([{ id: "create_calendar_event", params: { title: "Exam", allDay: true, start: "2026-12-31T00:00", end: "2026-12-31" } }]);
+  assert.equal(allDay.params.start, "2026-12-31");
+  assert.equal(allDay.params.end, "2027-01-01");
+  assert.throws(() => validateActionPlan([{ id: "create_calendar_event", params: { title: "Study", start: "2026-12-20T10:00", end: "2026-12-20T09:00" } }]), /end must be after/);
+});
+
+test("times are read as 24-hour HH:MM", () => {
+  const [reminder] = validateActionPlan([{ id: "create_reminder", params: { taskId: T1, dueTime: "9:30 pm" } }]);
+  assert.equal(reminder.params.dueTime, "21:30");
+  assert.throws(() => validateActionPlan([{ id: "create_reminder", params: { taskId: T1, dueTime: "25:00" } }]), /HH:MM/);
 });

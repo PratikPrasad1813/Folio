@@ -51,6 +51,11 @@ export interface BYOKConfig {
    * computer with this `fetch`. Without it the code is running on Folio's server.
    */
   device?: { fetch: typeof fetch };
+  /**
+   * Only for Folio AI and Folio AI Lite: the address of the model on this computer, which is new every time it is
+   * started. The key is then the password of that run.
+   */
+  baseURL?: string;
 }
 
 const HEADER_KEY = "x-user-ai-key";
@@ -83,9 +88,18 @@ export function requireBYOKConfig(request: Request): BYOKConfig {
 /** Builds the provider SDK client for a BYOK config. Never cached — keys are per-request. */
 export function createBYOKClient(config: BYOKConfig): { kind: "anthropic"; client: Anthropic } | { kind: "openai"; client: OpenAI } {
   const meta = BYOK_PROVIDERS[config.provider];
-  if (meta.local && !config.device) {
+  if ((meta.local || meta.onDevice) && !config.device) {
     // Folio's server must never call "localhost" for someone: that would be the server itself.
-    throw new AIRequestError(`${meta.shortLabel} runs on your own computer, so Folio’s server cannot reach it. Use it in the Folio desktop app as a local user.`, 400, "local_provider");
+    throw new AIRequestError(
+      meta.onDevice
+        ? `${meta.shortLabel} runs on your own computer, so Folio’s server cannot use it. Use it in the Folio desktop app.`
+        : `${meta.shortLabel} runs on your own computer, so Folio’s server cannot reach it. Use it in the Folio desktop app as a local user.`,
+      400,
+      "local_provider",
+    );
+  }
+  if (meta.onDevice && !config.baseURL) {
+    throw new AIRequestError(`${meta.shortLabel} is not running. Open AI Settings and switch it on again.`, 409, "ondevice_not_running");
   }
   const shared = {
     maxRetries: 0,
@@ -99,7 +113,7 @@ export function createBYOKClient(config: BYOKConfig): { kind: "anthropic"; clien
     client: new OpenAI({
       // The SDK insists on a value; Ollama and LM Studio ignore it.
       apiKey: config.apiKey || "local",
-      ...(meta.wire.baseURL ? { baseURL: meta.wire.baseURL } : {}),
+      ...(config.baseURL ?? meta.wire.baseURL ? { baseURL: config.baseURL ?? meta.wire.baseURL } : {}),
       ...shared,
       ...(config.provider === "openrouter" ? { defaultHeaders: { "X-Title": "Folio Workspace Studio" } } : {}),
     }),

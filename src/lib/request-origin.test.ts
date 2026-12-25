@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { bearerToken, clientIp, emailOrigin, isAllowedDesktopOrigin, sameOrigin } from "@/lib/request-origin";
+import { bearerToken, clientIp, emailOrigin, forwardedSignIn, isAllowedDesktopOrigin, sameOrigin } from "@/lib/request-origin";
 
 /**
  * These rules decide who may change data with the sign-in cookie, which address
@@ -100,4 +100,22 @@ test("the visitor address cannot be chosen by the visitor", () => {
     assert.equal(clientIp(request), "198.51.100.4");
   });
   withEnv({}, () => assert.equal(clientIp(new Request("https://folio.example.com/")), "unknown"));
+});
+
+test("a route calling another route inside the same request is judged the same way", () => {
+  const inner = (outer: Request) => new Request("http://folio.internal/api/integrations/google/events", { method: "POST", headers: forwardedSignIn(outer) });
+  withEnv({ APP_URL: "https://folio.example.com" }, () => {
+    const own = post({ origin: "https://folio.example.com", host: "folio.example.com", cookie: "folio_session=abc", "sec-fetch-site": "same-origin" });
+    assert.equal(sameOrigin(inner(own)), true);
+    assert.equal(inner(own).headers.get("cookie"), "folio_session=abc");
+    // A request that would be refused stays refused.
+    assert.equal(sameOrigin(inner(post({ origin: "https://evil.example", "sec-fetch-site": "cross-site" }))), false);
+    assert.equal(sameOrigin(inner(post({ origin: "https://evil.example" }))), false);
+  });
+  // A preview address that is not the configured one.
+  withEnv({ APP_URL: "https://folio.example.com" }, () => {
+    const preview = post({ origin: "https://folio-preview.vercel.app", host: "folio-preview.vercel.app" }, "https://folio-preview.vercel.app/api/ai/actions");
+    assert.equal(sameOrigin(preview), true);
+    assert.equal(sameOrigin(inner(preview)), true);
+  });
 });

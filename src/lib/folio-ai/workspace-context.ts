@@ -8,6 +8,9 @@
  *
  * `formatWorkspaceContext` is a pure function (easy to test); `buildWorkspaceContext` loads the data.
  */
+import { eventsBetween } from "@/lib/folio-ai/calendar-access";
+import type { CalendarAccess } from "@/lib/folio-ai/types";
+import { getZonedParts } from "@/lib/timezone";
 
 export interface ContextProject { id: string; name: string; description: string; status: string; priority: string; category: string; startDate: string | null; dueDate: string | null; favorite: boolean; archived: boolean }
 export interface ContextTask { id: string; title: string; projectId: string | null; milestoneId: string | null; status: string; completed: boolean; priority: string; startDate: string | null; dueDate: string | null; labels: string[]; estimateMinutes: number | null; completedAt: Date | string | null }
@@ -27,6 +30,10 @@ export interface ContextInput {
   ideas: ContextIdea[];
   /** null when Google Calendar is not connected. */
   calendar: ContextEvent[] | null;
+  /** What the person allows Folio AI to do with the calendar. Left out, it may do everything. */
+  calendarAccess?: CalendarAccess;
+  /** Google Calendar is connected but could not be read just now. */
+  calendarUnreadable?: boolean;
   defaultReminderTiming?: string;
 }
 
@@ -59,6 +66,15 @@ export function zonedClock(now: Date, timezone: string) {
   const weekday = new Intl.DateTimeFormat("en-US", { timeZone: safe, weekday: "long" }).format(now);
   const longDate = new Intl.DateTimeFormat("en-GB", { timeZone: safe, day: "numeric", month: "long", year: "numeric" }).format(now);
   return { timezone: safe, date: `${part("year")}-${part("month")}-${part("day")}`, time: `${part("hour")}:${part("minute")}`, weekday, longDate };
+}
+
+/** The person's offset from UTC right now, such as "UTC+05:30". */
+function offsetText(now: Date, timezone: string): string {
+  const parts = getZonedParts(now, timezone);
+  const local = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second);
+  const minutes = Math.round((local - now.getTime()) / 60_000);
+  const size = Math.abs(minutes);
+  return `UTC${minutes < 0 ? "-" : "+"}${String(Math.floor(size / 60)).padStart(2, "0")}:${String(size % 60).padStart(2, "0")}`;
 }
 
 export function shiftDay(date: string, days: number): string {
@@ -114,9 +130,12 @@ function render(input: ContextInput, limits: ContextLimits): string {
     .sort((a, b) => instantText(b.completedAt, clock.timezone).localeCompare(instantText(a.completedAt, clock.timezone)));
 
   lines.push("## Today");
-  lines.push(`${clock.weekday} ${clock.longDate} (${today}), ${clock.time} in the timezone ${clock.timezone}. Work out relative dates ("tomorrow", "Friday", "next week") from this.`);
+  lines.push(`${clock.weekday} ${clock.longDate} (${today}), ${clock.time} in the timezone ${clock.timezone} (${offsetText(input.now, clock.timezone)}). Work out relative dates ("tomorrow", "Friday", "next week") from this.`);
   lines.push(`The person is ${input.userName || "the user"}.${input.defaultReminderTiming && input.defaultReminderTiming !== "none" ? ` Their default reminder for a task with a due date: ${input.defaultReminderTiming}.` : ""}`);
   lines.push(`Totals: ${activeProjects.length} active project${activeProjects.length === 1 ? "" : "s"}, ${open.length} open task${open.length === 1 ? "" : "s"} (${overdue.length} overdue, ${dueToday.length} due today), ${doneRecently.length} finished in the last 7 days, ${input.ideas.length} idea${input.ideas.length === 1 ? "" : "s"}.`);
+
+  const access = input.calendarAccess ?? "write";
+  const calendar = access === "off" || input.calendar === null ? null : eventsBetween(input.calendar, today, shiftDay(today, 7), clock.timezone);
 
   // How busy the coming days are, so new work is spread out instead of piled on one day.
   const load: string[] = [];
@@ -124,7 +143,7 @@ function render(input: ContextInput, limits: ContextLimits): string {
     const day = shiftDay(today, offset);
     const count = open.filter(task => task.dueDate === day).length;
     const minutes = open.filter(task => task.dueDate === day).reduce((sum, task) => sum + (task.estimateMinutes ?? 0), 0);
-    const events = input.calendar?.filter(event => (event.allDay ? (event.startDate ?? "") <= day && day < (event.endDate ?? event.startDate ?? "") : instantText(event.startAt, clock.timezone).slice(0, 10) === day)).length ?? 0;
+    const events = calendar?.filter(event => (event.allDay ? (event.startDate ?? "") <= day && day < (event.endDate ?? event.startDate ?? "") : instantText(event.startAt, clock.timezone).slice(0, 10) === day)).length ?? 0;
     if (count || events) load.push(`${day} (${offset === 0 ? "today" : new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "short" }).format(new Date(`${day}T12:00:00Z`))}): ${count} task${count === 1 ? "" : "s"}${minutes ? ` ≈ ${Math.round(minutes / 6) / 10} h` : ""}${events ? `, ${events} calendar event${events === 1 ? "" : "s"}` : ""}`);
   }
   if (load.length) lines.push(`Workload by day: ${load.join("; ")}.`);
@@ -195,10 +214,14 @@ function render(input: ContextInput, limits: ContextLimits): string {
   }
 
   lines.push("", "## Calendar (next 7 days)");
-  if (input.calendar === null) lines.push("Google Calendar is not connected, so calendar actions will fail; say so if the person asks for them.");
+  if (access === "off") lines.push("The person has not allowed you to use their Google Calendar, so never plan a calendar action. If they ask, say it can be allowed in AI Settings, under Google Calendar.");
+  else if (input.calendarUnreadable) lines.push("Google Calendar could not be read just now, so you do not know what is in it. Do not plan times around it; say so.");
+  else if (calendar === null) lines.push("Google Calendar is not connected, so calendar actions will fail; say so if the person asks for them.");
   else {
-    const upcoming = input.calendar.slice(0, limits.events);
+    if (access === "read") lines.push("You may read these events but never add, change or delete any.");
+    const upcoming = calendar.slice(0, limits.events);
     if (!upcoming.length) lines.push("(no events)");
+    if (calendar.length > upcoming.length) lines.push(`(${calendar.length - upcoming.length} more events are not listed, so do not assume the later time is free.)`);
     for (const event of upcoming) {
       const when = event.allDay ? `${event.startDate} (all day)` : `${instantText(event.startAt, clock.timezone)} → ${instantText(event.endAt, clock.timezone).slice(11)}`;
       lines.push(`- [${event.id}] ${quote(event.title)} — ${when}`);

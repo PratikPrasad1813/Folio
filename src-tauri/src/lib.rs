@@ -1,3 +1,7 @@
+#[cfg(desktop)]
+mod oauth;
+#[cfg(desktop)]
+mod ondevice;
 mod secrets;
 
 #[cfg(desktop)]
@@ -60,6 +64,8 @@ fn start_exit_watchdog(app: tauri::AppHandle) {
     .spawn(move || {
       std::thread::sleep(Duration::from_secs(SHUTDOWN_GRACE_SECONDS));
       if app.get_webview_window("main").is_none() {
+        // The on-device AI engine is a separate program: close it too, so it does not keep using memory.
+        ondevice::shutdown_app(&app);
         std::process::exit(0);
       }
     });
@@ -101,7 +107,7 @@ pub fn run() {
     });
   }
 
-  builder
+  let builder = builder
     .plugin(tauri_plugin_deep_link::init())
     .plugin(tauri_plugin_opener::init())
     // Local-first storage: the SQLite workspace mirror (folio.db) that powers
@@ -109,12 +115,36 @@ pub fn run() {
     .plugin(tauri_plugin_sql::Builder::default().build())
     // Folio AI for a local user: direct requests to the chosen provider, with
     // the key kept in this computer's password store.
-    .plugin(tauri_plugin_http::init())
+    .plugin(tauri_plugin_http::init());
+
+  // Folio AI on this computer (the on-device models) is for desktop computers only.
+  #[cfg(desktop)]
+  let builder = builder
+    .manage(ondevice::OnDeviceState::default())
+    .manage(oauth::OAuthState::default())
     .invoke_handler(tauri::generate_handler![
-      secrets::ai_secret_set,
-      secrets::ai_secret_get,
-      secrets::ai_secret_delete
-    ])
+    secrets::ai_secret_set,
+    secrets::ai_secret_get,
+    secrets::ai_secret_delete,
+    oauth::google_loopback_start,
+    oauth::google_loopback_wait,
+    ondevice::ondevice_status,
+    ondevice::ondevice_install,
+    ondevice::ondevice_progress,
+    ondevice::ondevice_cancel,
+    ondevice::ondevice_remove,
+    ondevice::ondevice_start,
+    ondevice::ondevice_stop,
+    ondevice::ondevice_pdf_text
+  ]);
+  #[cfg(not(desktop))]
+  let builder = builder.invoke_handler(tauri::generate_handler![
+    secrets::ai_secret_set,
+    secrets::ai_secret_get,
+    secrets::ai_secret_delete
+  ]);
+
+  builder
     .setup(|app| {
       #[cfg(all(debug_assertions, any(target_os = "linux", target_os = "windows")))]
       {
@@ -130,6 +160,15 @@ pub fn run() {
       }
       Ok(())
     })
-    .run(tauri::generate_context!())
-    .expect("error while building tauri application");
+    .build(tauri::generate_context!())
+    .expect("error while building tauri application")
+    .run(|app, event| {
+      // Closing Folio also closes the on-device AI engine.
+      #[cfg(desktop)]
+      if let tauri::RunEvent::Exit = event {
+        ondevice::shutdown_app(app);
+      }
+      #[cfg(not(desktop))]
+      let _ = (app, event);
+    });
 }

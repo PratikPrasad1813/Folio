@@ -17,6 +17,8 @@ function budgetFor(level: ThinkingRequest["level"]): number {
 /** The extra fields for a provider that speaks the OpenAI chat format. Nothing for "Auto". */
 export function thinkingFields(provider: BYOKProviderId, thinking?: ThinkingRequest, model = ""): Record<string, unknown> {
   if (!thinking) return {};
+  // Folio's own models on this computer take no thinking setting.
+  if (BYOK_PROVIDERS[provider].onDevice) return {};
   const { level, budget } = thinking;
   switch (BYOK_PROVIDERS[provider].wire.thinkingStyle) {
     case "openrouter":

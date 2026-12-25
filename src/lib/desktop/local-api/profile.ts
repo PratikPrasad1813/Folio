@@ -5,7 +5,7 @@
 import { DEFAULT_PERSONAL, ONBOARDING_STEPS, personalAddress, validatePersonal } from "@/lib/personalization";
 import { isValidTimezone } from "@/lib/timezone";
 import { LOCAL_KV_KEYS, setLocalKv } from "@/lib/desktop/local-db";
-import { readLocalUser } from "@/lib/desktop/local-user";
+import { markLocalOnboarded, readLocalUser } from "@/lib/desktop/local-user";
 import { preferencesAnswer, savePreferences } from "@/lib/desktop/local-api/ai-preferences";
 import { AIRequestError } from "@/lib/folio-ai/errors";
 import type { User } from "@/lib/types";
@@ -27,8 +27,9 @@ export async function readProfile() {
     notificationsEnabled: false,
     quietHoursEnabled: false,
     assistant,
-    onboardingStep: ONBOARDING_STEPS.length - 1,
-    onboardingCompleted: true,
+    // The welcome steps are asked from the start until they are finished or skipped; after that they are only opened from Settings.
+    onboardingStep: user.onboardingCompleted ? ONBOARDING_STEPS.length - 1 : 0,
+    onboardingCompleted: user.onboardingCompleted,
     linkedProviders: [] as string[],
   };
 }
@@ -73,9 +74,10 @@ export async function updateProfile(raw: Record<string, unknown>) {
     greetingName: personalAddress(name, personal),
     timezone: typeof raw.timezone === "string" ? raw.timezone : user.timezone,
     guideDismissed: typeof raw.guideDismissed === "boolean" ? raw.guideDismissed : user.guideDismissed,
-    // A local user never goes through the account welcome steps.
-    onboardingCompleted: true,
+    onboardingCompleted: user.onboardingCompleted,
   };
   await setLocalKv(LOCAL_KV_KEYS.profile, JSON.stringify(next));
+  // Finishing the welcome questions, or choosing "smart defaults", means they are not asked again.
+  if (raw.complete === true || raw.skipSetup === true) await markLocalOnboarded();
   return readProfile();
 }

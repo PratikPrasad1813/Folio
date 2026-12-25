@@ -54,7 +54,7 @@ export default function TermsPage() {
             <strong>Version:</strong> Folio V{RELEASE_LABEL} (<code>{DESKTOP_APP_VERSION}</code>)
           </span>
           <span>
-            <strong>Effective Date:</strong> December 18, 2026
+            <strong>Effective Date:</strong> December 25, 2026
           </span>
           <span>
             <strong>Maintainer / Licensor:</strong> Pratik Prasad (Folio Open Source Project)
@@ -263,9 +263,10 @@ export default function TermsPage() {
               changes present at that time are permanently lost.
             </li>
             <li>
-              <strong>Server-Dependent Features Offline:</strong> Folio AI, Google Calendar sync,
-              and server reminder recalculation require an active internet connection and valid
-              server session. Desktop edits made offline do not automatically update server-side
+              <strong>Server-Dependent Features Offline:</strong> Cloud AI providers, web search,
+              Google Calendar and server reminder recalculation require an active internet connection
+              and, with a Folio account, a valid server session. For a Folio local user, Folio AI on
+              your computer can reply without internet. Desktop edits made offline do not automatically update server-side
               reminder schedules until synced and supported by the server.
             </li>
           </ul>
@@ -304,9 +305,9 @@ export default function TermsPage() {
         <section id="ai">
           <h2>5. Folio AI, BYOK Credentials &amp; Strict Non-Reliance</h2>
           <p>
-            5.1 <strong>Bring-Your-Own-Key (BYOK) Architecture.</strong> Folio AI operates
-            exclusively on API keys that you obtain directly from third-party AI providers
-            ({CLOUD_PROVIDER_NAMES}) and configure in AI Settings. In the desktop app&rsquo;s Folio
+            5.1 <strong>The AI is one you choose.</strong> Folio AI runs on an API key that you
+            obtain directly from a third-party AI provider ({CLOUD_PROVIDER_NAMES}) and configure in
+            AI Settings, or, in the desktop app, on a model that runs on your own computer (see 5.5). In the desktop app&rsquo;s Folio
             local user mode your key stays on your computer and requests go straight from your
             computer to your provider, and you may instead use {LOCAL_PROVIDER_NAMES} on your own
             computer. Folio
@@ -360,6 +361,29 @@ export default function TermsPage() {
               DIAGNOSIS, LEGAL COMPLIANCE, OR HIGH-STAKES DECISION-MAKING.
             </li>
           </ul>
+          <p>
+            5.5 <strong>Folio AI and Folio AI Lite (desktop app).</strong> These are Google&rsquo;s
+            open models with Folio&rsquo;s own instructions; Folio does not retrain them. Folio AI is
+            built on Gemma 4 E2B (Apache 2.0 licence). Folio AI Lite is built on Gemma 3 1B: Gemma is
+            provided under and subject to the{" "}
+            <a href="https://ai.google.dev/gemma/terms" target="_blank" rel="noopener noreferrer">
+              Gemma Terms of Use
+            </a>
+            , and by using it you agree to them, including the{" "}
+            <a href="https://ai.google.dev/gemma/prohibited_use_policy" target="_blank" rel="noopener noreferrer">
+              Gemma Prohibited Use Policy
+            </a>
+            . The model files and the engine that runs them are downloaded from third parties (Hugging
+            Face and GitHub) when you ask for them. These models are small: they make more mistakes
+            than large cloud models, and Folio AI Lite makes the most. How fast they are, and whether
+            they run at all, depends on your computer.
+          </p>
+          <p>
+            5.6 <strong>Web search.</strong> Web search uses your own Tavily or Brave Search key,
+            under that service&rsquo;s terms, allowances and charges. Search results come from third
+            parties and can be wrong, out of date or unsuitable. Check anything important at its
+            source.
+          </p>
         </section>
 
         <section id="integrations">
@@ -368,7 +392,10 @@ export default function TermsPage() {
             6.1 <strong>Optional Integration &amp; Scopes.</strong> Connecting Google Calendar is
             optional and separate from Google sign-in. Folio initially requests read-only scope (
             <code>calendar.readonly</code>) and only requests event write scope (
-            <code>calendar.events</code>) if you separately opt in.
+            <code>calendar.events</code>) if you separately opt in. Folio AI can use the calendar only
+            as far as you allow in AI Settings, which starts at Off. A Folio local user&rsquo;s computer
+            connects to Google directly. Undo after an AI plan removes the events that plan added; it
+            does not restore events that were changed or deleted.
           </p>
           <p>
             6.2 <strong>Unverified App &amp; Provider Restriction Exceptions.</strong> Folio is an

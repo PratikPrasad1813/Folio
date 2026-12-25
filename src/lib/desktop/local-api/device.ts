@@ -5,7 +5,6 @@
  * for the API key. Nothing here talks to Folio's server.
  */
 import { invoke } from "@tauri-apps/api/core";
-import type { BYOKProviderId } from "@/lib/folio-ai/provider-catalog";
 
 type PluginFetch = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 let pluginFetch: Promise<PluginFetch> | null = null;
@@ -59,17 +58,18 @@ function plain(error: unknown): Error {
   return new Error(typeof error === "string" && error ? error : "Folio could not reach the password store on this computer.");
 }
 
-export async function saveDeviceKey(provider: BYOKProviderId, key: string): Promise<KeyStorage> {
+/** `name` is a provider id such as "openai", or a search key's name such as "search-tavily". */
+export async function saveDeviceKey(name: string, key: string): Promise<KeyStorage> {
   try {
-    return (await invoke<string>("ai_secret_set", { name: provider, value: key })) as KeyStorage;
+    return (await invoke<string>("ai_secret_set", { name, value: key })) as KeyStorage;
   } catch (error) {
     throw plain(error);
   }
 }
 
-export async function loadDeviceKey(provider: BYOKProviderId): Promise<StoredSecret | null> {
+export async function loadDeviceKey(name: string): Promise<StoredSecret | null> {
   try {
-    return await invoke<StoredSecret | null>("ai_secret_get", { name: provider });
+    return await invoke<StoredSecret | null>("ai_secret_get", { name });
   } catch (error) {
     throw plain(error);
   }

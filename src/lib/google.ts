@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { hasEncryptionKey, sealToken, openToken } from "@/lib/crypto";
+import { buildEventBody } from "@/lib/google-events";
 
 /**
  * Google Calendar integration: OAuth 2.0 + Calendar API v3 over plain fetch.
@@ -242,6 +243,9 @@ export interface EventDraft {
   end: string;
   timeZone?: string | null;
   allDay: boolean;
+  /** Set on events Folio AI adds, so they can be told apart. */
+  createdByFolioAI?: boolean;
+  taskId?: string | null;
 }
 
 export function createEvent(client: AuthedClient, draft: EventDraft) {
@@ -256,12 +260,6 @@ export function updateEvent(client: AuthedClient, options: { calendarId: string;
 
 export async function deleteEvent(client: AuthedClient, options: { calendarId: string; eventId: string }) {
   await client.fetchJson<undefined>(`/calendars/${encodeURIComponent(options.calendarId)}/events/${encodeURIComponent(options.eventId)}?sendUpdates=none`, { method: "DELETE" });
-}
-
-function buildEventBody(draft: { summary: string; description?: string | null; location?: string | null; start: string; end: string; timeZone?: string | null; allDay: boolean }) {
-  const start = draft.allDay ? { date: draft.start } : { dateTime: draft.start, timeZone: draft.timeZone ?? undefined };
-  const end = draft.allDay ? { date: draft.end } : { dateTime: draft.end, timeZone: draft.timeZone ?? undefined };
-  return { summary: draft.summary, description: draft.description || undefined, location: draft.location || undefined, start, end };
 }
 
 export { sealToken, openToken };

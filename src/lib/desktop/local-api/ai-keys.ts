@@ -7,11 +7,12 @@
 import { getLocalKvJson, LOCAL_KV_KEYS, setLocalKvJson } from "@/lib/desktop/local-db";
 import { AIRequestError } from "@/lib/folio-ai/errors";
 import { apiKeyProblem, cleanApiKey, cleanModelId } from "@/lib/folio-ai/key-rules";
-import { BYOK_PROVIDER_IDS, BYOK_PROVIDERS, isBYOKProviderId, isLocalProviderId, type BYOKProviderId } from "@/lib/folio-ai/provider-catalog";
+import { BYOK_PROVIDER_IDS, BYOK_PROVIDERS, isBYOKProviderId, isLocalProviderId, isOnDeviceProviderId, type BYOKProviderId } from "@/lib/folio-ai/provider-catalog";
 import { describeModel, loadDirectory } from "@/lib/folio-ai/model-directory";
 import { listModelInfo, testConnection } from "@/lib/folio-ai/provider-check";
 import type { BYOKConfig } from "@/lib/folio-ai/byok-service";
 import { deleteDeviceKey, deviceFetch, loadDeviceKey, saveDeviceKey, type KeyStorage } from "@/lib/desktop/local-api/device";
+import { activeOnDeviceModel, chooseOnDeviceModel, onDeviceConfig } from "@/lib/desktop/ondevice-choice";
 
 interface StoredKey {
   provider: BYOKProviderId;
@@ -48,11 +49,15 @@ const toPublic = (key: StoredKey): PublicKey => ({ provider: key.provider, last4
 
 export async function keyStatus() {
   const stored = (await readKeys()).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-  const keys = stored.map(toPublic);
+  const onDevice = await activeOnDeviceModel();
+  // While Folio AI on this computer is switched on it is the one in use, so no saved key is shown as active.
+  const keys = stored.map(toPublic).map(key => (onDevice ? { ...key, active: false } : key));
   const activeKey = keys.find(key => key.active) ?? null;
   const usesFile = stored.some(key => key.storage === "file");
   let active: (Pick<PublicKey, "provider" | "model" | "last4"> & { info?: unknown }) | null = null;
-  if (activeKey) {
+  if (onDevice) {
+    active = { provider: onDevice, model: onDevice, last4: "" };
+  } else if (activeKey) {
     const directory = await loadDirectory({ fetch: deviceFetch });
     active = { provider: activeKey.provider, model: activeKey.model, last4: activeKey.last4, info: describeModel(directory, activeKey.provider, activeKey.model) };
   }
@@ -99,6 +104,8 @@ export async function saveKey(input: SaveInput): Promise<void> {
     next.active = true;
   }
   await writeKeys([...others, next]);
+  // Using a saved key (or an app such as Ollama) replaces Folio AI on this computer.
+  if (makeActive) await chooseOnDeviceModel(null);
 }
 
 export async function removeKey(provider: BYOKProviderId): Promise<void> {
@@ -144,6 +151,10 @@ export async function removeAllKeys(): Promise<string[]> {
  * The request is made from this computer (`device`), never through Folio's server.
  */
 export async function loadConfig(provider?: BYOKProviderId): Promise<BYOKConfig | null> {
+  if (!provider) {
+    const onDevice = await activeOnDeviceModel();
+    if (onDevice) return onDeviceConfig(onDevice);
+  }
   const keys = await readKeys();
   const chosen = provider ? keys.find(key => key.provider === provider) : keys.find(key => key.active);
   if (!chosen) return null;
@@ -162,6 +173,8 @@ export async function loadConfig(provider?: BYOKProviderId): Promise<BYOKConfig 
 }
 
 export async function listModels(body: Record<string, unknown>) {
+  // Folio AI and Folio AI Lite are one fixed model each; nothing is asked of them.
+  if (isOnDeviceProviderId(body.provider)) return { models: await listModelInfo(body.provider, "", { device: { fetch: deviceFetch } }) };
   const provider = providerFrom(body.provider, "Choose a provider first.");
   let apiKey = "";
   let chosen: string | undefined;
@@ -200,6 +213,8 @@ export async function testKey(body: Record<string, unknown>) {
 
 /** What GET /api/ai/generate answers: whether a key is ready to use. */
 export async function generateStatus() {
+  const onDevice = await activeOnDeviceModel();
+  if (onDevice) return { configured: true, provider: onDevice, model: onDevice };
   const active = (await readKeys()).find(key => key.active);
   return { configured: Boolean(active), provider: active?.provider ?? "", model: active?.model ?? "" };
 }

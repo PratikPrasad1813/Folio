@@ -1,12 +1,15 @@
 /**
  * The rest of what the app asks its server for, answered on this computer for a local user: the workspace,
- * saved filters, notifications, Google and "delete my data". Things that only exist with a Folio account answer
- * in plain words that they need one.
+ * saved filters, notifications and "delete my data" (Google Calendar is in calendar.ts). Things that only exist
+ * with a Folio account answer in plain words that they need one.
  */
+import { onDeviceCancel, onDeviceRemove } from "@/lib/desktop/ondevice";
 import { loadDesktopWorkspace } from "@/lib/desktop/desktop-workspace";
 import { getCachedActivities, getLocalKvJson, LOCAL_KV_KEYS, setLocalKvJson } from "@/lib/desktop/local-db";
 import { readLocalUser, deleteLocalUserData } from "@/lib/desktop/local-user";
 import { removeAllKeys } from "@/lib/desktop/local-api/ai-keys";
+import { removeAllSearchKeys } from "@/lib/desktop/local-api/search-key";
+import { removeLocalCalendar } from "@/lib/desktop/local-api/calendar";
 import { ok, problem, readBody } from "@/lib/desktop/local-api/respond";
 import { forgetAllFiles } from "@/lib/folio-ai/attachment-store";
 import { BYOK_PROVIDERS, isBYOKProviderId } from "@/lib/folio-ai/provider-catalog";
@@ -86,13 +89,6 @@ export async function notifications(method: string, subpath: string): Promise<Re
   return problem("Reminders and notifications need a Folio account. You are using Folio on this computer only.", 404, "needs_account");
 }
 
-/* ---------------------------------- google ---------------------------------- */
-
-export function google(method: string, subpath: string): Response {
-  if (method === "GET" && subpath === "") return ok({ connected: false, canWrite: false, needsReauth: false });
-  return problem("Google Calendar needs a Folio account. You are using Folio on this computer only.", 404, "needs_account");
-}
-
 /* ------------------------------ delete my data ------------------------------ */
 
 /**
@@ -100,6 +96,16 @@ export function google(method: string, subpath: string): Response {
  * The keys go first. If one cannot be removed from the password store nothing else is deleted, so the person is
  * never told "deleted" while a key is still there, and can try again.
  */
+/** Stops Folio AI and deletes its downloaded files. Best effort. */
+async function removeOnDeviceFiles(): Promise<void> {
+  try {
+    await onDeviceCancel();
+    await onDeviceRemove();
+  } catch {
+    // Not running in the desktop app, or the files are in use: they can be removed in AI Settings.
+  }
+}
+
 export async function deleteEverything(): Promise<Response> {
   try {
     const filesCleared = await forgetAllFiles();
@@ -108,9 +114,17 @@ export async function deleteEverything(): Promise<Response> {
       const names = joinWords(stuck.map(id => (isBYOKProviderId(id) ? BYOK_PROVIDERS[id].shortLabel : id)));
       return problem(`Folio could not remove your saved AI key for ${names} from this computer’s password store, so your projects and other data were not deleted yet. Unlock your password store and try again, or remove the entries named “Folio AI” from it yourself.`, 500, "key_not_removed");
     }
+    if (!await removeAllSearchKeys()) {
+      return problem("Folio could not remove your saved web-search key from this computer’s password store, so your projects and other data were not deleted yet. Unlock your password store and try again, or remove the entries named “Folio AI” from it yourself.", 500, "key_not_removed");
+    }
+    if (!await removeLocalCalendar()) {
+      return problem("Folio could not remove your Google Calendar key from this computer’s password store, so your projects and other data were not deleted yet. Unlock your password store and try again, or remove the entries named “Folio AI” from it yourself.", 500, "key_not_removed");
+    }
     if (!filesCleared) {
       return problem("Folio could not remove the copies of the files you attached in Folio AI, so your projects and other data were not deleted yet. Please try again.", 500, "files_not_removed");
     }
+    // Folio AI's downloaded files are not personal data, so a problem here never stops the rest from being deleted.
+    await removeOnDeviceFiles();
     await deleteLocalUserData();
     return ok({ ok: true, message: "Everything Folio kept on this computer was deleted." });
   } catch {

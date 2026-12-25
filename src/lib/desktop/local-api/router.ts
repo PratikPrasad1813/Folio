@@ -15,7 +15,9 @@ import { preferencesAnswer, savePreferences } from "@/lib/desktop/local-api/ai-p
 import * as chat from "@/lib/desktop/local-api/chat";
 import * as misc from "@/lib/desktop/local-api/misc";
 import { readProfile, updateProfile } from "@/lib/desktop/local-api/profile";
+import { removeSearchKey, saveSearchKey, searchKeyStatus } from "@/lib/desktop/local-api/search-key";
 import { failure, ok, problem, readBody } from "@/lib/desktop/local-api/respond";
+import { handleLocalCalendar } from "@/lib/desktop/local-api/calendar";
 
 type Handler = (ctx: { request: Request; url: URL; userId: string; params: string[] }) => Promise<Response> | Response;
 interface Route { method: string; pattern: RegExp; handle: Handler }
@@ -39,6 +41,17 @@ const ROUTES: Route[] = [
   }),
   route("POST", /^\/api\/ai\/keys\/models$/, async ({ request }) => ok(await listModels(await readBody(request, 4_096)))),
   route("POST", /^\/api\/ai\/keys\/test$/, async ({ request }) => ok(await testKey(await readBody(request, 4_096)))),
+
+  /* The web-search key kept on this computer */
+  route("GET", /^\/api\/ai\/search-key$/, async () => ok(await searchKeyStatus())),
+  route("PUT", /^\/api\/ai\/search-key$/, async ({ request }) => {
+    await saveSearchKey(await readBody(request, 2_048));
+    return ok(await searchKeyStatus());
+  }),
+  route("DELETE", /^\/api\/ai\/search-key$/, async () => {
+    await removeSearchKey();
+    return ok(await searchKeyStatus());
+  }),
 
   /* Writing replies and carrying out plans */
   route("GET", /^\/api\/ai\/generate$/, async () => ok(await generateStatus())),
@@ -91,7 +104,7 @@ export async function handleLocalApi(request: Request): Promise<Response> {
     const notifications = /^\/api\/notifications(\/[^/]*)?(\/[^/]*)?$/.exec(path);
     if (notifications) return await misc.notifications(method, path.slice("/api/notifications".length));
     const google = /^\/api\/integrations\/google(\/.*)?$/.exec(path);
-    if (google) return misc.google(method, google[1] ?? "");
+    if (google) return await handleLocalCalendar(method, google[1] ?? "", url, request);
 
     return problem("This is not available for local users. It needs a Folio account.", 404, "needs_account");
   } catch (error) {

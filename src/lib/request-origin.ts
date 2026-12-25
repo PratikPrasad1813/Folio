@@ -68,6 +68,22 @@ export function sameOrigin(request: Request) {
   }
 }
 
+/** What `sameOrigin` and the sign-in look at. */
+const PROVENANCE_HEADERS = ["cookie", "authorization", "origin", "host", "sec-fetch-site", "x-forwarded-host", "x-forwarded-proto"] as const;
+
+/**
+ * For one API route calling another inside the same request: the headers that say who is asking and where the request
+ * came from, so the second route's checks give the same answer as the first one's.
+ */
+export function forwardedSignIn(request: Request): Record<string, string> {
+  const headers: Record<string, string> = {};
+  for (const name of PROVENANCE_HEADERS) {
+    const value = request.headers.get(name);
+    if (value) headers[name] = value;
+  }
+  return headers;
+}
+
 /** Origins the desktop app (and local development) calls the API from. */
 const DESKTOP_ORIGINS: RegExp[] = [
   /^tauri:\/\/localhost$/i, // Tauri v2 custom protocol (macOS, Linux)

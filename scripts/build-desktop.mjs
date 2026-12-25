@@ -185,6 +185,9 @@ function restoreExcluded(stashed) {
 }
 
 function runBuild() {
+  // Route types left behind by `npm run dev` still name the web-only routes that were just stashed,
+  // which fails the type check. They are generated files and `next dev` writes them again.
+  rmSync(join(root, ".next", "dev", "types"), { recursive: true, force: true });
   // `shell: true` keeps this Windows-safe (no spawnSync EINVAL on the npm
   // .cmd shim) and POSIX-safe alike; the env vars drive next.config.ts.
   // Enforce NODE_ENV=production so shells exporting NODE_ENV=development never

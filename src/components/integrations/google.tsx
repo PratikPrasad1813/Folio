@@ -29,6 +29,8 @@ export interface GoogleStatus {
   lastSync?: { at: string | null; status: string; detail: SyncDetail | null };
   connectionError?: string | null;
   notConfigured?: boolean; redirectUri?: string; error?: string; hint?: string;
+  /** The connection is made and kept by this computer (a person with no Folio account). */
+  onThisComputer?: boolean;
 }
 
 export function useGoogleIntegration() {
@@ -144,6 +146,16 @@ export function GoogleCalendarCard({ integration, compact = false }: { integrati
 
   if (loading) {
     return <div className="gcal-card is-loading" role="status" aria-label="Checking your Google Calendar connection"><span className="pj-sk" style={{ height: 44 }} /><span className="pj-sk" style={{ height: 20, width: "60%" }} /></div>;
+  }
+
+  // A copy of the desktop app that was built without a Google connection says so plainly.
+  if (status.notConfigured && status.onThisComputer) {
+    return (
+      <div className="gcal-card">
+        <header><GoogleLogo /><div><h3>Google Calendar</h3><p>Not set up in this copy of Folio</p></div></header>
+        <p className="gcal-note">This copy of Folio was built without a Google connection for this computer, so Google Calendar cannot be connected here. Everything else works. Whoever builds Folio can add one: see “Google Calendar” in Folio’s documentation.</p>
+      </div>
+    );
   }
 
   // Not configured on this server: be honest about it and show what's needed.
@@ -264,7 +276,9 @@ export function GoogleCalendarCard({ integration, compact = false }: { integrati
 
               <section>
                 <h4><Trash2 size={14} aria-hidden="true" />Disconnect</h4>
-                <p className="gcal-hint">Stops syncing and deletes Folio’s stored Google credentials and event copy. Nothing is deleted in Google Calendar, and your Folio tasks stay as they are.</p>
+                <p className="gcal-hint">{status.onThisComputer
+                  ? "Removes Google’s access key from this computer. Nothing is deleted in Google Calendar, and your Folio tasks stay as they are."
+                  : "Stops syncing and deletes Folio’s stored Google credentials and event copy. Nothing is deleted in Google Calendar, and your Folio tasks stay as they are."}</p>
                 {!confirmDisconnect ? (
                   <button type="button" className="pj-btn is-danger-ghost is-sm" onClick={() => setConfirmDisconnect(true)}><CalendarOff size={14} aria-hidden="true" />Disconnect Google Calendar</button>
                 ) : (
@@ -339,8 +353,9 @@ export function GoogleEventDialog({ state, integration, onClose }: { state: Even
   const [allDay, setAllDay] = useState(editing?.allDay ?? state.defaults?.allDay ?? false);
   const [start, setStart] = useState(editing ? toLocalInput(editing.startAt) : `${defaultDate}T09:00`);
   const [end, setEnd] = useState(editing ? toLocalInput(editing.endAt) : addMinutes(`${defaultDate}T09:00`, 60));
-  const [dayStart, setDayStart] = useState(editing?.startDate ?? defaultDate);
-  const [dayEnd, setDayEnd] = useState(editing?.endDate ?? dayPlus(defaultDate, 1));
+  // A timed event's day is read from its moment, on this computer's clock: the stored date may be another day.
+  const [dayStart, setDayStart] = useState((editing && !editing.allDay && editing.startAt ? dateKey(new Date(editing.startAt)) : editing?.startDate) ?? defaultDate);
+  const [dayEnd, setDayEnd] = useState((editing && !editing.allDay && editing.startAt ? dayPlus(dateKey(new Date(editing.startAt)), 1) : editing?.endDate) ?? dayPlus(defaultDate, 1));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState(false);
@@ -511,7 +526,9 @@ export function formatEventRange(event: GoogleEventInfo) {
     const start = event.startDate ?? "";
     const end = event.endDate ?? "";
     if (!start) return "All day";
-    if (end && end !== start) return `${formatDate(start)} – ${formatDate(new Date(`${end}T12:00:00`).getTime() - 86_400_000 ? new Date(new Date(`${end}T12:00:00`).getTime() - 86_400_000).toISOString().slice(0, 10) : end)}`;
+    // The end date is the day after the last day, so a one-day event is shown as one day.
+    const last = end ? dayPlus(end, -1) : start;
+    if (last > start) return `${formatDate(start)} – ${formatDate(last)}`;
     return `${formatDate(start)} · All day`;
   }
   const start = event.startAt ? new Date(event.startAt) : null;

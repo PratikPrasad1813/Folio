@@ -24,6 +24,7 @@ import {
 } from "@/lib/folio-ai/provider-catalog";
 import { isLocalMode } from "@/lib/desktop/local-mode";
 import type { ModelInfo, ThinkingRequest } from "@/lib/folio-ai/model-info";
+import type { SearchProviderId } from "@/lib/folio-ai/web-search";
 
 export { isBYOKProviderId };
 
@@ -111,6 +112,28 @@ export async function removeAIKey(provider: BYOKProviderId): Promise<AIKeyStatus
   cachedStatus = await keyRequest<AIKeyStatus>(`/api/ai/keys?provider=${encodeURIComponent(provider)}`, { method: "DELETE" });
   forgetModelLists();
   return cachedStatus;
+}
+
+/** The web-search key: which service it is for and its last four characters, never the key itself. */
+export interface SearchKeyStatus {
+  vaultReady: boolean;
+  vaultMessage: string | null;
+  saved: { provider: SearchProviderId; last4: string } | null;
+  /** True when the key is kept on this computer (the desktop app), not with the account. */
+  onThisComputer?: boolean;
+}
+
+export function fetchSearchKeyStatus(): Promise<SearchKeyStatus> {
+  return keyRequest<SearchKeyStatus>("/api/ai/search-key");
+}
+
+/** Tries the key with one real search, and keeps it when it works. */
+export function saveSearchKey(input: { provider: SearchProviderId; apiKey: string }): Promise<SearchKeyStatus> {
+  return keyRequest<SearchKeyStatus>("/api/ai/search-key", { method: "PUT", body: JSON.stringify(input) });
+}
+
+export function removeSearchKey(): Promise<SearchKeyStatus> {
+  return keyRequest<SearchKeyStatus>("/api/ai/search-key", { method: "DELETE" });
 }
 
 /** Tests the pasted key, or the saved key when `apiKey` is left out. */
@@ -252,11 +275,12 @@ export class BYOKProvider implements AIProvider {
     this.modelId = active.model;
     const option = BYOK_PROVIDERS[active.provider];
     const modelLabel = active.label ?? option.models.find(model => model.id === active.model)?.label.split(" — ")[0] ?? active.model;
-    this.modelName = `${option.shortLabel} · ${modelLabel}`;
+    // Folio AI is one model: "Folio AI · Folio AI" would say the same thing twice.
+    this.modelName = option.onDevice ? `${option.shortLabel} · on this computer` : `${option.shortLabel} · ${modelLabel}`;
   }
 
   async initialize(onProgress: (progress: AIProgress) => void): Promise<{ cached: boolean }> {
-    onProgress({ progress: 0.4, text: "Connecting to your AI provider…", cached: false });
+    onProgress({ progress: 0.4, text: BYOK_PROVIDERS[this.providerId].onDevice ? "Folio AI runs on this computer. The first reply can take a minute while it wakes up…" : "Connecting to your AI provider…", cached: false });
     const response = await fetch("/api/ai/generate", { cache: "no-store" });
     const body = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(body.error || "Could not reach the Folio AI service.");

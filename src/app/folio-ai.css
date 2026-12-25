@@ -281,6 +281,10 @@ a.fa-side-nav-item:hover { color: var(--heading); }
 .fa-action-results p.is-ok { color:var(--tone-green); }
 .fa-action-results p.is-error { color:var(--tone-red); }
 .fa-action-results svg { flex-shrink:0; margin-top:1px; }
+.fa-action-results p.is-removed { color:var(--muted); }
+.fa-action-undo { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin:0 12px 10px; }
+.fa-action-undo small { flex:1; min-width:160px; color:var(--muted); font-size:9px; line-height:1.5; }
+.fa-undo-error { align-items:flex-start; line-height:1.5; }
 
 /* A plan, drawn as a project with its milestones and tasks */
 .fa-plan { display:flex; flex-direction:column; gap:2px; padding:6px 12px 8px; }
@@ -364,6 +368,46 @@ a.fa-side-nav-item:hover { color: var(--heading); }
 .fa-settings-section > .fa2-badges { margin: -3px 0 10px; }
 .fa-settings-section > .fa2-badges .fa2-badge { padding: 2px 9px; border: 1px solid var(--border); border-radius: 999px; font-size: 10.5px; }
 .fa2-muted { margin: -5px 0 10px; color: var(--muted); font-size: 11px; line-height: 1.6; }
+/* Folio AI on this computer (src/components/ai/on-device-panel.tsx) */
+.fa-ondevice-grid { display: grid; gap: 10px; margin-bottom: 12px; }
+.fa-ondevice-card { display: grid; gap: 9px; padding: 12px 13px; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--surface); }
+.fa-ondevice-card.is-on { border-color: var(--accent); background: var(--accent-soft); }
+.fa-ondevice-head { display: flex; align-items: center; gap: 10px; }
+.fa-ondevice-head > div { display: grid; gap: 1px; min-width: 0; }
+.fa-ondevice-head strong { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; color: var(--heading); font-size: 12.5px; font-weight: 650; }
+.fa-ondevice-head span:not(.fa-ondevice-tag):not(.provider-logo) { color: var(--muted); font-size: 11px; line-height: 1.5; }
+.fa-ondevice-tag { padding: 1px 8px; border-radius: 999px; background: var(--accent); color: var(--on-accent, #fff); font-size: 10px; font-weight: 600; }
+.fa-ondevice-hint { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.6; }
+.fa-ondevice-buttons { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
+.fa-ondevice-buttons .pj-btn, .fa-ondevice-progress .pj-btn { display: inline-flex; align-items: center; gap: 6px; }
+.fa-ondevice-confirm { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 7px; color: var(--text-soft); font-size: 11px; }
+.fa-ondevice-progress { display: grid; gap: 7px; justify-items: start; }
+.fa-ondevice-progress p { margin: 0; color: var(--text-soft); font-size: 11.5px; line-height: 1.55; }
+.fa-ondevice-progress .fa-ondevice-hint { color: var(--muted); font-size: 11px; }
+.fa-ondevice-bar { width: 100%; height: 7px; overflow: hidden; border-radius: 999px; background: var(--border); }
+.fa-ondevice-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width .4s ease; }
+.fa-ondevice-warn { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--tone-orange) 35%, var(--border)); border-radius: 10px; background: var(--tone-orange-soft); }
+.fa-ondevice-warn p { margin: 0; color: var(--text-soft); font-size: 11.3px; line-height: 1.6; }
+.fa-ondevice-check { display: flex; align-items: flex-start; gap: 8px; color: var(--heading); font-size: 11.5px; line-height: 1.5; cursor: pointer; }
+.fa-ondevice-check input { flex: none; margin-top: 2px; }
+.fa-ondevice-fine { margin: 0; color: var(--muted); font-size: 10.5px; line-height: 1.65; }
+.fa-ondevice-fine a { color: var(--accent-strong); text-decoration: underline; text-underline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .fa-ondevice-bar > span { transition: none; } }
+.fa-search-section { margin-top: 6px; padding-top: 16px; margin-bottom: 0; padding-bottom: 0; border-top: 1px solid var(--border); border-bottom: 0; }
+.fa-search-section h3 { display: flex; align-items: center; gap: 6px; }
+.fa-search-section h3 svg { color: var(--muted); flex: none; }
+.fa-calendar-section { margin-top: 6px; padding-top: 16px; border-top: 1px solid var(--border); border-bottom: 0; padding-bottom: 0; }
+.fa-calendar-section h3 { display: flex; align-items: center; gap: 6px; }
+.fa-calendar-section h3 svg { color: var(--muted); flex: none; }
+.fa-calendar-choices { display: grid; gap: 7px; margin: 10px 0; }
+.fa-calendar-choice { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; cursor: pointer; }
+.fa-calendar-choice.is-on { border-color: var(--accent); }
+.fa-calendar-choice input { margin: 2px 0 0; accent-color: var(--accent); flex: none; }
+.fa-calendar-choice span { display: grid; gap: 3px; min-width: 0; }
+.fa-calendar-choice strong { font-size: 12.5px; font-weight: 600; color: var(--heading); }
+.fa-calendar-choice small { font-size: 11.5px; line-height: 1.55; color: var(--muted); }
+.fa-calendar-choice:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+.fa-calendar-state { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .fa2-provider-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 7px; margin-bottom: 14px; }
 .fa2-provider { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 40px; padding: 0 9px; border: 1px solid var(--border-strong); border-radius: 11px; background: var(--surface); color: var(--text-soft); font-size: 11.5px; font-weight: 570; text-align: left; }
 .fa2-provider > span:not(.provider-logo) { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }

@@ -363,6 +363,14 @@ export const LOCAL_KV_KEYS = {
   filters: "local_saved_filters",
   /** Work a local user added to an account, by kind, so it can be given back if it never reached the account. */
   adopted: "local_adopted_work",
+  /** When a local user finished (or skipped) the welcome questions. Absent means they have not been asked yet. */
+  onboarded: "local_onboarded",
+  /** Which on-computer model (Folio AI or Folio AI Lite) is switched on. */
+  onDevice: "local_ondevice_ai",
+  /** Which web-search service the saved search key is for (the key itself is in the computer's password store). */
+  search: "local_search_key",
+  /** The Google Calendar connection made on this computer (its lasting key is in the computer's password store). */
+  googleCalendar: "local_google_calendar",
 } as const;
 
 export async function getLocalKv(key: string): Promise<string | null> {

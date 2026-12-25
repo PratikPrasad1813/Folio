@@ -2,7 +2,8 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { folioAiPreferences } from "@/db/schema";
 import { ensureSchema } from "@/db/migrate";
-import type { AIPreferences, AssistantPresentation, AssistantStyle } from "@/lib/folio-ai/types";
+import type { AIPreferences, AssistantPresentation, AssistantStyle, CalendarAccess } from "@/lib/folio-ai/types";
+import { CALENDAR_ACCESS } from "@/lib/folio-ai/types";
 import { DEFAULT_AI_PREFERENCES } from "@/lib/folio-ai/preferences-shared";
 
 export { DEFAULT_AI_PREFERENCES, sanitizePreferences } from "@/lib/folio-ai/preferences-shared";
@@ -22,6 +23,7 @@ export async function getAIPreferences(userId: string): Promise<AIPreferencesRes
         style: (row.style as AssistantStyle) || "friendly",
         modelPreference: "automatic",
         selectedModelId: null,
+        calendarAccess: CALENDAR_ACCESS.includes(row.calendarAccess as CalendarAccess) ? row.calendarAccess as CalendarAccess : "off",
       },
       initialized: true,
     };
@@ -33,6 +35,7 @@ export async function getAIPreferences(userId: string): Promise<AIPreferencesRes
     style: "friendly",
     modelPreference: "automatic",
     selectedModelId: null,
+    calendarAccess: "off",
   };
   await db.insert(folioAiPreferences).values(defaults).onConflictDoNothing({ target: folioAiPreferences.userId });
   return { preferences: { ...DEFAULT_AI_PREFERENCES }, initialized: false };
@@ -49,6 +52,7 @@ export async function saveAIPreferences(userId: string, patch: Partial<AIPrefere
     style: next.style,
     modelPreference: "automatic",
     selectedModelId: null,
+    calendarAccess: next.calendarAccess,
     updatedAt: new Date(),
   }).onConflictDoUpdate({
     target: folioAiPreferences.userId,
@@ -58,6 +62,7 @@ export async function saveAIPreferences(userId: string, patch: Partial<AIPrefere
       style: next.style,
       modelPreference: "automatic",
       selectedModelId: null,
+      calendarAccess: next.calendarAccess,
       updatedAt: new Date(),
     },
   });
