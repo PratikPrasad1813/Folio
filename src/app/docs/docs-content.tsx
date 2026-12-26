@@ -496,7 +496,7 @@ export async function destroySession() {
 const tauriConfig = `{
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Folio",
-  "version": "3.2.0",
+  "version": "3.2.1",
   "identifier": "com.folio.workspace",
   "build": {
     "beforeBuildCommand": "npm run build:desktop",
@@ -1443,7 +1443,7 @@ npm start                   # serves on PORT (default 3000), listening on 0.0.0.
                 <li><strong>Where the version is written.</strong> <code>package.json</code>, <code>src-tauri/tauri.conf.json</code>, <code>src-tauri/Cargo.toml</code> and <code>src/lib/desktop-downloads.ts</code>. The installer file names on the Download page come from the last one. <code>npm run check:desktop</code> fails if they disagree.</li>
                 <li><strong>Changelog.</strong> Every release has an entry in <code>CHANGELOG.md</code> describing what was fixed, changed and added in plain language.</li>
                 <li><strong>Folio AI files.</strong> Folio only downloads an engine or model file whose exact fingerprint is listed in <code>src-tauri/engine-manifest.json</code>. Before a release that offers Folio AI on the computer, run <strong>Actions → Folio AI files → Run workflow</strong> and merge the pull request it opens. Until then, the app says these models are not available in this version.</li>
-                <li><strong>Publishing the desktop app.</strong> Push a tag such as <code>v3.2.0</code>. The release workflow verifies the code, builds the Windows, macOS and Linux installers and attaches them, with checksums, to a GitHub release. The website deploys separately from the main branch.</li>
+                <li><strong>Publishing the desktop app.</strong> Push a tag such as <code>v3.2.1</code>. The release workflow verifies the code, builds the Windows, macOS and Linux installers and attaches them, with checksums, to a GitHub release. The website deploys separately from the main branch.</li>
               </ul>
 
               <SectionTitle id="dev-checks">Local development &amp; checks</SectionTitle>

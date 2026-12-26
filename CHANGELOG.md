@@ -3,6 +3,17 @@
 Folio versions follow `V<major>.<minor>`: every release bumps the minor number (V1.1 → V1.2 → V1.3 …) and a major release moves to the next whole number (V2).
 The version lives in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, `package.json` and `src/lib/desktop-downloads.ts` (installer file names).
 
+## V3.2.1 — 2026-12-26
+
+A small update: proper "page not found" and error screens, and a fix for the **Folio AI files** workflow. Installers and the website are version `3.2.1`. There are no database changes and no new settings.
+
+### Fixed
+- **A mistyped address showed a half-loaded workspace.** An address such as `/aaa` drew the sidebar and grey loading blocks, with a built-in "404" underneath; on a computer set to dark mode part of the window turned black. It now shows Folio's own "page not found" screen in your theme, with buttons to go to Overview, go back or open the help pages, and it no longer asks you to sign in first.
+- **The Folio AI files workflow would have failed.** Its default engine ("latest") holds no program files to download, and GitHub has retired the Mac machine it used. The default is now the llama.cpp build `b12977`, which has files for Windows, Linux and both kinds of Mac, and the Mac check runs on `macos-15`.
+
+### Changed
+- The "something went wrong" screens now carry the Folio logo, sit properly in light and dark, and number the steps to try.
+
 ## V3.2.0 — 2026-12-25
 
 Folio AI can now run on your own computer, search the web, and plan your day into Google Calendar. Installers and the website are version `3.2.0`. This version adds one database migration (`0017_folio_ai_calendar_access`); it runs by itself on the first request.

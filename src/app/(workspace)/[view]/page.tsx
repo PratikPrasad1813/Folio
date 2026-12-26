@@ -1,6 +1,7 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-
-const VIEWS = ["overview", "projects", "tasks", "ideas", "calendar", "ai", "settings"];
+import { NOT_FOUND_METADATA } from "@/lib/not-found-metadata";
+import { WORKSPACE_VIEWS } from "@/lib/workspace-paths";
 
 /**
  * Desktop builds are static exports: every workspace view is prerendered at
@@ -22,11 +23,16 @@ export const IS_DESKTOP_BUILD = process.env.NEXT_PUBLIC_DESKTOP_BUILD === "1";
 // `generateStaticParams`, the web route stays fully dynamic (server-rendered
 // per request); only the static desktop export prerenders the views.
 export const generateStaticParams = IS_DESKTOP_BUILD
-  ? () => VIEWS.map((view) => ({ view }))
+  ? () => WORKSPACE_VIEWS.map((view) => ({ view }))
   : undefined;
+
+export async function generateMetadata({ params }: { params: Promise<{ view: string }> }): Promise<Metadata> {
+  const { view } = await params;
+  return WORKSPACE_VIEWS.includes(view) ? {} : NOT_FOUND_METADATA;
+}
 
 export default async function WorkspaceViewPage({ params }: { params: Promise<{ view: string }> }) {
   const { view } = await params;
-  if (!VIEWS.includes(view)) notFound();
+  if (!WORKSPACE_VIEWS.includes(view)) notFound();
   return null;
 }

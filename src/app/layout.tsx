@@ -20,6 +20,7 @@ import "./landing.css";
 import "./onboarding.css";
 import "./desktop-sync.css";
 import "./google-connect.css";
+import "./status-page.css";
 
 export const metadata: Metadata = {
   title: "folio — A little clarity. A lot of possibility.",

@@ -17,8 +17,8 @@ on:
   workflow_dispatch:
     inputs:
       engine:
-        description: "llama.cpp release to use, for example b9000, or latest"
-        default: latest
+        description: "llama.cpp build to use. b12977 has a file for Windows, Linux and both kinds of Mac"
+        default: b12977
         required: true
       folio_ai:
         description: "Folio AI files as repository:model file:picture file"
@@ -82,7 +82,7 @@ jobs:
           - { os: ubuntu-24.04, model: folio-ai }
           - { os: windows-2025, model: folio-ai-lite }
           - { os: windows-2025, model: folio-ai }
-          - { os: macos-14, model: folio-ai-lite }
+          - { os: macos-15, model: folio-ai-lite }
           - { os: macos-15-intel, model: folio-ai-lite }
     steps:
       - name: Checkout repository

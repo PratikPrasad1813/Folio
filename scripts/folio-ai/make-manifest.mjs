@@ -1,7 +1,7 @@
 // Fills in src-tauri/engine-manifest.json: the exact address, size and SHA-256 fingerprint of every file Folio AI
 // is made of. Run by the "Folio AI files" workflow (.github/workflows/folio-ai-files.yml); it can also be run by hand:
 //
-//   node scripts/folio-ai/make-manifest.mjs --engine latest \
+//   node scripts/folio-ai/make-manifest.mjs --engine b12977 \
 //     --folio-ai unsloth/gemma-4-E2B-it-GGUF:gemma-4-E2B-it-Q4_K_M.gguf:mmproj-F16.gguf \
 //     --lite ggml-org/gemma-3-1b-it-GGUF:gemma-3-1b-it-Q4_K_M.gguf
 //
@@ -12,7 +12,9 @@ import { fingerprint, getJson, HEX64 } from "./files.mjs";
 
 const args = Object.fromEntries(process.argv.slice(2).reduce((pairs, item, index, all) => (item.startsWith("--") ? [...pairs, [item.slice(2), all[index + 1]]] : pairs), []));
 const out = args.out ?? "src-tauri/engine-manifest.json";
-const engineWanted = args.engine ?? "latest";
+// A fixed llama.cpp build, not "latest": the "latest" release holds no program files, and newer builds have none for
+// Intel Macs. Choose a new one only after checking it has a file for every computer listed below.
+const engineWanted = args.engine ?? "b12977";
 const folioAi = (args["folio-ai"] ?? "unsloth/gemma-4-E2B-it-GGUF:gemma-4-E2B-it-Q4_K_M.gguf:mmproj-F16.gguf").split(":");
 const lite = (args.lite ?? "ggml-org/gemma-3-1b-it-GGUF:gemma-3-1b-it-Q4_K_M.gguf").split(":");
 const token = process.env.GITHUB_TOKEN;
@@ -37,7 +39,7 @@ const WANTED = {
 for (const build of manifest.engine.builds) {
   const asset = WANTED[build.platform].map(pattern => release.assets.find(item => pattern.test(item.name))).find(Boolean);
   if (!asset) {
-    throw new Error(`No ${build.platform} file in llama.cpp ${release.tag_name}. Its files are: ${release.assets.map(item => item.name).join(", ")}`);
+    throw new Error(`No ${build.platform} file in llama.cpp ${release.tag_name}. Run this again with the engine b12977. Its files are: ${release.assets.map(item => item.name).join(", ")}`);
   }
   console.log(`  ${build.platform}: ${asset.name}`);
   const print = await fingerprint(asset.browser_download_url);

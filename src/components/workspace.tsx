@@ -31,6 +31,7 @@ import { disposeSyncEngine } from "@/lib/desktop/sync-engine";
 import { isDesktopRuntime } from "@/lib/desktop/runtime";
 import { desktopSignOut } from "@/lib/desktop/auth-store";
 import { isLocalMode } from "@/lib/desktop/local-mode";
+import { isWorkspacePath } from "@/lib/workspace-paths";
 
 const NAV_ITEMS = [
   { view: "overview" as View, label: "Overview", icon: LayoutDashboard },
@@ -198,6 +199,10 @@ export default function Workspace({ children }: { children?: ReactNode }) {
   const hour = new Date().getHours();
   const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
   const pageTitle = view === "overview" ? `${greeting}, ${firstName}` : VIEW_NAMES[view];
+
+  // A made-up address reached from inside the website: show only "page not found", without the sidebar
+  // around it. (In the desktop app the address is a file name, so it is left alone.)
+  if (!isDesktopRuntime() && !isWorkspacePath(pathname)) return <>{children}</>;
 
   return <div className="app-shell">
     {mobileOpen && <button className="mobile-scrim" aria-label="Close navigation" onClick={() => setMobileOpen(false)}/>}

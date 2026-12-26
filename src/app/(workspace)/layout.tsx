@@ -7,6 +7,7 @@ import { currentUser, safeDestination } from "@/lib/auth";
 import { DesktopSessionGate } from "@/components/desktop/desktop-session-gate";
 import { DemoBanner } from "@/components/demo-banner";
 import { isDemoUser } from "@/lib/demo-account";
+import { isWorkspacePath } from "@/lib/workspace-paths";
 
 /**
  * Desktop builds (NEXT_PUBLIC_DESKTOP_BUILD=1 → static export) have no
@@ -35,7 +36,11 @@ export default async function WorkspaceLayout({ children }: { children: ReactNod
     return <DesktopSessionGate><Workspace>{children}</Workspace></DesktopSessionGate>;
   }
 
-  const destination = safeDestination((await headers()).get("x-folio-destination"));
+  const asked = (await headers()).get("x-folio-destination");
+  // A made-up address such as /aaa: show only "page not found" (from the page below), with no
+  // workspace around it and no sign-in first.
+  if (asked && !isWorkspacePath(asked)) return <>{children}</>;
+  const destination = safeDestination(asked);
   const user = await currentUser();
   if (!user) redirect(`/login?next=${encodeURIComponent(destination)}`);
   if (!user.onboardingCompletedAt) redirect(`/onboarding?next=${encodeURIComponent(destination)}`);

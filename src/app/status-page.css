@@ -1,0 +1,57 @@
+/* Whole-window message pages: page not found, something broke. Colours come from the theme tokens only,
+   so light and dark need nothing extra. */
+.sp {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: radial-gradient(ellipse 80% 55% at 50% 0%, var(--tone-violet-soft), transparent 70%), var(--background);
+  color: var(--text);
+}
+.sp-top { padding: 20px 24px; }
+.sp-top .brand > span { font-size: 28px; letter-spacing: -1.4px; }
+.sp-top .brand > svg { width: 23px; height: 26px; }
+.sp-main { flex: 1; display: grid; place-items: center; padding: 8px 18px 56px; }
+.sp-panel { width: 100%; max-width: 540px; text-align: center; }
+.sp-code {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.04em;
+  color: var(--heading);
+  font-size: clamp(88px, 24vw, 148px);
+  font-weight: 750;
+  letter-spacing: -0.05em;
+  line-height: 1;
+}
+.sp-code svg { width: 0.8em; height: 0.85em; }
+.sp-code-accent { fill: var(--c-violet); }
+.sp-eyebrow { margin: 22px 0 8px; font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--tone-violet); }
+.sp-panel h1 { margin: 0 0 12px; font-size: clamp(24px, 5vw, 30px); line-height: 1.25; letter-spacing: -0.6px; color: var(--heading); }
+.sp-text { max-width: 440px; margin: 0 auto; font-size: 15px; line-height: 1.65; color: var(--text-soft); }
+.sp-asked { margin: 16px 0 0; font-size: 13px; color: var(--muted); }
+.sp-asked code { padding: 2px 7px; border-radius: 6px; background: var(--surface-3); color: var(--text); overflow-wrap: anywhere; }
+.sp-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 26px; }
+.sp-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 10px 18px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.sp-button:hover { background: var(--surface-hover); }
+.sp-button.is-primary { border-color: var(--ink); background: var(--ink); color: var(--on-ink); }
+.sp-button.is-primary:hover { border-color: var(--ink-hover); background: var(--ink-hover); }
+
+@media (max-width: 520px) {
+  .sp-actions { flex-direction: column; align-items: stretch; }
+}

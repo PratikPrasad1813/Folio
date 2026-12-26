@@ -18,6 +18,15 @@ function paint(next: ThemePreference) {
   const root = document.documentElement;
   root.dataset.theme = resolved; root.dataset.themePreference = next; root.style.colorScheme = resolved;
 }
+/**
+ * Applies the saved theme (or the computer's) again. Needed on screens that the browser builds by itself,
+ * such as "page not found" after a server check, where the start-up script in the page did not run.
+ */
+export function paintSavedTheme() {
+  let saved: string | null = null;
+  try { saved = localStorage.getItem(THEME_STORAGE_KEY); } catch { /* private storage */ }
+  paint(saved === "light" || saved === "dark" ? saved : "system");
+}
 export function applyTheme(next: ThemePreference, persistAccount = true) {
   const root = document.documentElement;
   root.classList.add("theme-transition"); paint(next);
